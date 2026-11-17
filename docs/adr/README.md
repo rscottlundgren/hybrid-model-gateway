@@ -1,0 +1,37 @@
+# Architecture Decision Records
+
+Short documents recording decisions that were **chosen**, not merely
+implemented: what the situation was, what we picked, what we rejected, and
+what it costs.
+
+## What goes where
+
+| Where       | Answers                                          |
+| ----------- | ------------------------------------------------ |
+| `README.md` | what this is                                     |
+| `docs/adr/` | why we chose it, what we rejected, what it costs |
+
+`README.md` **links** to ADRs rather than restating their reasoning. A
+rationale paragraph that appears in two places will eventually disagree with
+itself.
+
+## Conventions
+
+- Filename: `NNNN-kebab-case-title.md`, numbered in the order decided.
+- Never edit an accepted ADR's Decision. To change course, write a new ADR and
+  set the old one's status to `Superseded by ADR-NNNN`.
+- Status is one of `Proposed`, `Accepted`, `Superseded by ADR-NNNN`,
+  `Deprecated`. Technical decisions stay `Proposed` until the build confirms
+  them.
+- Sources are cited as GitHub footnotes (`[^name]`) at the foot of each ADR.
+- Start from [`0000-template.md`](0000-template.md).
+
+## Index
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| [0001](0001-keep-the-gateway-in-its-own-repository.md) | Keep the gateway in its own repository, private until graded | Accepted |
+| [0002](0002-alb-rather-than-api-gateway.md) | Use an ALB, not API Gateway, as the front door | Proposed |
+| [0003](0003-gateway-issued-api-keys-in-dynamodb.md) | Authenticate with gateway-issued API keys stored in DynamoDB, not Cognito | Proposed |
+| [0004](0004-circuit-breaker-for-home-node-health.md) | Detect home-node failure with a circuit breaker in the gateway, not Route 53 health checks | Proposed |
+| [0005](0005-build-a-small-go-router.md) | Build a small Go router rather than adopt LiteLLM or Agent Router | Proposed |

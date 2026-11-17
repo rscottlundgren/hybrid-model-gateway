@@ -1,0 +1,43 @@
+# This repository will be made public. Nothing below may ever be committed:
+# account IDs, the home IP, keys and state all stay out of history.
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+*.tfvars
+*.tfvars.json
+!*.example.tfvars
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.conf.local
+wg*.conf
+secrets/
+
+# Go
+/bin/
+*.test
+*.out
+coverage.*
+
+# Ansible
+*.retry
+inventory/hosts.local*
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
