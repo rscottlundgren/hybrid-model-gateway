@@ -27,7 +27,12 @@ type converser interface {
 type Bedrock struct {
 	client  converser
 	modelID string
+	region  string
 }
+
+// DefaultRegion is used when neither AWS_REGION nor the AWS profile names a
+// region. ECS always sets AWS_REGION; a laptop profile may not.
+const DefaultRegion = "us-east-1"
 
 // NewBedrock uses the default AWS credential chain: AWS_PROFILE on a laptop,
 // the task role in ECS. No credentials are passed in or stored.
@@ -36,8 +41,14 @@ func NewBedrock(ctx context.Context, modelID string) (*Bedrock, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load AWS config: %w", err)
 	}
-	return &Bedrock{client: bedrockruntime.NewFromConfig(cfg), modelID: modelID}, nil
+	if cfg.Region == "" {
+		cfg.Region = DefaultRegion
+	}
+	return &Bedrock{client: bedrockruntime.NewFromConfig(cfg), modelID: modelID, region: cfg.Region}, nil
 }
+
+// Region is the AWS region the backend calls.
+func (b *Bedrock) Region() string { return b.region }
 
 func (b *Bedrock) Name() string { return "bedrock" }
 

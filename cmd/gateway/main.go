@@ -48,7 +48,7 @@ func main() {
 
 	go func() {
 		slog.Info("listening", "event.name", "process.start", "server.address", srv.Addr,
-			"hmg.bedrock.model", cfg.BedrockModel)
+			"hmg.bedrock.model", cfg.BedrockModel, "cloud.region", bedrock.Region())
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logging.Fatal(slog.Default(), "server failed",
 				"event.name", "process.start", "error.message", err.Error())
