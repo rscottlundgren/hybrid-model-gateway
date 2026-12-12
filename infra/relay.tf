@@ -59,6 +59,17 @@ resource "aws_vpc_security_group_ingress_rule" "relay_wireguard" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
+# The gateway's tasks reach Ollama on the home node through the relay; the
+# forwarded packets pass this group on the way in.
+resource "aws_vpc_security_group_ingress_rule" "relay_ollama_from_vpc" {
+  security_group_id = aws_security_group.relay.id
+  description       = "Ollama on the home node, from tasks in the VPC"
+  ip_protocol       = "tcp"
+  from_port         = 11434
+  to_port           = 11434
+  cidr_ipv4         = var.vpc_cidr
+}
+
 resource "aws_vpc_security_group_egress_rule" "relay_all" {
   security_group_id = aws_security_group.relay.id
   description       = "Packages, SSM, and replies through the tunnel"
@@ -109,6 +120,10 @@ resource "aws_instance" "relay" {
   vpc_security_group_ids = [aws_security_group.relay.id]
   iam_instance_profile   = aws_iam_instance_profile.relay.name
 
+  # The relay forwards packets that are neither from nor to itself (VPC to
+  # home node and back), which EC2 drops unless this check is off.
+  source_dest_check = false
+
   user_data = templatefile("${path.module}/relay-init.sh.tftpl", {
     relay_tunnel_ip = local.relay_tunnel_ip
     tunnel_prefix   = split("/", local.tunnel_cidr)[1]
@@ -145,4 +160,13 @@ resource "aws_eip" "relay" {
   domain   = "vpc"
   instance = aws_instance.relay.id
   tags     = { Name = "${var.project}-relay" }
+}
+
+# The private subnets reach the tunnel (and the home node behind it)
+# through the relay. Replies come back the same way: the home node's
+# WireGuard allows the VPC's range.
+resource "aws_route" "private_to_tunnel" {
+  route_table_id         = aws_route_table.private.id
+  destination_cidr_block = local.tunnel_cidr
+  network_interface_id   = aws_instance.relay.primary_network_interface_id
 }
