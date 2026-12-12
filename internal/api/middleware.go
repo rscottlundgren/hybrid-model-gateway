@@ -1,0 +1,94 @@
+package api
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"time"
+)
+
+// LogRequests writes one main event per request, once, when the request
+// finishes. This line grows into the request's wide event: later bundles add
+// the route, backend, model and token fields to it.
+//
+// Following the telemetry standard, the event's timestamp is when the work
+// started, not when the line was written.
+func LogRequests(l *slog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &recorder{ResponseWriter: w}
+
+		next.ServeHTTP(rec, r)
+
+		status := rec.status
+		if status == 0 {
+			status = http.StatusOK // nothing written: net/http sends 200
+		}
+		level := slog.LevelInfo
+		if status >= 500 {
+			level = slog.LevelError
+		}
+		ctx := context.WithoutCancel(r.Context())
+		if !l.Enabled(ctx, level) {
+			return
+		}
+
+		ev := slog.NewRecord(start, level, "request", 0)
+		ev.AddAttrs(
+			slog.Bool("main", true),
+			slog.String("event.name", "http.server.request"),
+			slog.String("http.request.method", r.Method),
+			slog.String("url.path", r.URL.Path),
+			slog.Int("http.response.status_code", status),
+			slog.Int64("http.response.body.size", rec.bytes),
+			slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
+			slog.Bool("error", status >= 500),
+		)
+		// The route template (e.g. "GET /v1/models"), set by ServeMux once
+		// it matched; absent for unmatched paths.
+		if r.Pattern != "" {
+			ev.AddAttrs(slog.String("http.route", r.Pattern))
+		}
+		if ua := r.UserAgent(); ua != "" {
+			ev.AddAttrs(slog.String("user_agent.original", ua))
+		}
+		_ = l.Handler().Handle(ctx, ev)
+	})
+}
+
+// recorder notes the status code and body size a handler writes.
+type recorder struct {
+	http.ResponseWriter
+	status int
+	bytes  int64
+}
+
+func (r *recorder) WriteHeader(code int) {
+	if r.status == 0 {
+		r.status = code
+	}
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *recorder) Write(b []byte) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	n, err := r.ResponseWriter.Write(b)
+	r.bytes += int64(n)
+	return n, err
+}
+
+// Flush passes streaming through: without it, a server-sent event stream
+// would sit in a buffer until the response ended.
+func (r *recorder) Flush() {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	if f, ok := r.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap lets http.ResponseController reach the real writer.
+func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
