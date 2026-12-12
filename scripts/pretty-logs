@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Show each log line twice: exactly as written (one JSON object per line,
+# as CloudWatch stores it), then pretty-printed by jq for people.
+#
+#   bin/gateway | scripts/pretty-logs
+#
+# Lines that are not JSON (compiler errors, panics) pass through once.
+#
+# Ctrl+C is ignored here on purpose: the gateway gets it too, logs its
+# shutdown line and exits, and this loop ends when its output closes, so
+# the last line is never lost.
+set -u
+trap '' INT
+
+if [[ -t 1 ]]; then color=-C; dim=$'\e[2m'; reset=$'\e[0m'; else color=-M; dim=; reset=; fi
+
+while IFS= read -r line; do
+  if pretty=$(jq $color . <<<"$line" 2>/dev/null) && [[ $line == \{* ]]; then
+    printf '%s%s%s\n%s\n\n' "$dim" "$line" "$reset" "$pretty"
+  else
+    printf '%s\n' "$line"
+  fi
+done

@@ -2,13 +2,16 @@
 
 BIN := bin/gateway
 
-.PHONY: help run test vet build clean
+.PHONY: help run run-pretty test vet build clean
 
 help: ## List the targets
-	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
 
 run: ## Run the gateway on :8080 (Ctrl+C to stop)
 	go run ./cmd/gateway
+
+run-pretty: build ## Run the built gateway; show each log line raw, then pretty
+	$(BIN) | scripts/pretty-logs
 
 test: ## Run the tests
 	go test ./...
