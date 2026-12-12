@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/logging"
+	"github.com/rscottlundgren/hybrid-model-gateway/internal/wide"
 )
 
 // serve runs h behind LogRequests and returns the server and the log buffer.
@@ -149,5 +150,26 @@ func TestLogRequestsPassesStreamingThrough(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("first chunk did not arrive while the handler was still running")
+	}
+}
+
+// Fields a handler adds through the context land on the main event, after
+// the HTTP fields, with the last value for a repeated key.
+func TestLogRequestsCarriesHandlerFields(t *testing.T) {
+	srv, buf := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		wide.Add(r.Context(), slog.String("gen_ai.request.model", "hmg-bedrock"), slog.Int("gen_ai.usage.output_tokens", 1))
+		wide.Add(r.Context(), slog.Int("gen_ai.usage.output_tokens", 43))
+	}))
+	get(t, srv.URL+"/")
+
+	ev := lastEvent(t, buf)
+	if ev["gen_ai.request.model"] != "hmg-bedrock" || ev["gen_ai.usage.output_tokens"] != float64(43) {
+		t.Errorf("handler fields = %v, %v", ev["gen_ai.request.model"], ev["gen_ai.usage.output_tokens"])
+	}
+	if ev["main"] != true || ev["http.response.status_code"] != float64(200) {
+		t.Errorf("HTTP fields missing: %v", ev)
+	}
+	if n := bytes.Count(buf.Bytes(), []byte(`"gen_ai.usage.output_tokens"`)); n != 1 {
+		t.Errorf("gen_ai.usage.output_tokens appears %d times, want once", n)
 	}
 }

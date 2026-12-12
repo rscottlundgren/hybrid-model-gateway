@@ -5,11 +5,14 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/rscottlundgren/hybrid-model-gateway/internal/wide"
 )
 
 // LogRequests writes one main event per request, once, when the request
-// finishes. This line grows into the request's wide event: later bundles add
-// the route, backend, model and token fields to it.
+// finishes. Handlers below it add fields with wide.Add (the backend, model
+// and token counts, for example), so the one line is the request's wide
+// event.
 //
 // Following the telemetry standard, the event's timestamp is when the work
 // started, not when the line was written.
@@ -17,6 +20,10 @@ func LogRequests(l *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &recorder{ResponseWriter: w}
+		ctx, fields := wide.Start(r.Context())
+		// ServeMux records the matched route on the request it is given, so
+		// read Pattern from r after this, not from the caller's copy.
+		r = r.WithContext(ctx)
 
 		next.ServeHTTP(rec, r)
 
@@ -28,7 +35,7 @@ func LogRequests(l *slog.Logger, next http.Handler) http.Handler {
 		if status >= 500 {
 			level = slog.LevelError
 		}
-		ctx := context.WithoutCancel(r.Context())
+		ctx = context.WithoutCancel(ctx)
 		if !l.Enabled(ctx, level) {
 			return
 		}
@@ -52,6 +59,7 @@ func LogRequests(l *slog.Logger, next http.Handler) http.Handler {
 		if ua := r.UserAgent(); ua != "" {
 			ev.AddAttrs(slog.String("user_agent.original", ua))
 		}
+		ev.AddAttrs(fields.Attrs()...)
 		_ = l.Handler().Handle(ctx, ev)
 	})
 }
