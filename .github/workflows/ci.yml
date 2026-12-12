@@ -1,5 +1,5 @@
 # Checks every push and pull request with the same command a developer runs
-# locally: `make ci`. Terraform checks join this file in P3.
+# locally: `make ci` for the Go code, `make infra-check` for Terraform.
 name: CI
 
 on:
@@ -30,3 +30,17 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make ci
+
+  terraform:
+    name: Terraform (fmt, validate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "~1.17"
+          terraform_wrapper: false
+      - run: make infra-check

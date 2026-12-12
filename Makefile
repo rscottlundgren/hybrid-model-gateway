@@ -2,7 +2,7 @@
 
 BIN := bin/gateway
 
-.PHONY: help run run-pretty test vet ci build clean
+.PHONY: help run run-pretty test vet ci build clean infra-check infra-bootstrap infra-init infra-plan infra-apply
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
@@ -28,3 +28,29 @@ build: ## Build the binary into bin/ (ignored by git)
 
 clean: ## Remove bin/
 	rm -rf bin
+
+# Infrastructure (infra/). Run with AWS credentials for the project account,
+# e.g. AWS_PROFILE=edu-classwork-developer.
+TF := terraform -chdir=infra
+
+infra-check: ## Check Terraform formatting and validate both configurations (no AWS access)
+	terraform fmt -check -recursive infra
+	terraform -chdir=infra/bootstrap init -backend=false -input=false >/dev/null
+	terraform -chdir=infra/bootstrap validate
+	$(TF) init -backend=false -input=false >/dev/null
+	$(TF) validate
+
+infra-bootstrap: ## One time: create the state bucket and write infra/backend.hcl
+	terraform -chdir=infra/bootstrap init -input=false
+	terraform -chdir=infra/bootstrap apply
+	terraform -chdir=infra/bootstrap output -raw backend_config > infra/backend.hcl
+
+infra-init: ## Connect infra/ to its state bucket
+	$(TF) init -input=false -backend-config=backend.hcl
+
+infra-plan: ## Show what infra-apply would change
+	$(TF) plan -input=false -out=tfplan
+
+infra-apply: ## Apply the plan made by infra-plan
+	$(TF) apply -input=false tfplan
+	rm -f infra/tfplan
