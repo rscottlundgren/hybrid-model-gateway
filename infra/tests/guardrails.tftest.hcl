@@ -158,3 +158,25 @@ run "alerts_reach_the_topic" {
     error_message = "The alert address must be subscribed by email."
   }
 }
+
+run "history_is_private_and_capped" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for b in aws_s3_bucket_public_access_block.history :
+      b.block_public_acls && b.block_public_policy && b.ignore_public_acls && b.restrict_public_buckets
+    ])
+    error_message = "The history and Athena results buckets must block all public access."
+  }
+
+  assert {
+    condition     = aws_athena_workgroup.history.configuration[0].bytes_scanned_cutoff_per_query <= 1073741824 && aws_athena_workgroup.history.configuration[0].enforce_workgroup_configuration
+    error_message = "Athena queries must be capped at 1 GB scanned, and the cap must not be overridable."
+  }
+
+  assert {
+    condition     = aws_glue_catalog_table.requests.parameters["projection.enabled"] == "true"
+    error_message = "The requests table must use partition projection (ADR-0012)."
+  }
+}

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# athena "SQL"
+#
+# Runs one query over the request history in the project's Athena
+# workgroup (results bucket and 1 GB scan cap come from the workgroup) and
+# prints the result as a table, with the data scanned. Uses the caller's AWS
+# credentials (AWS_PROFILE, AWS_REGION).
+set -euo pipefail
+[[ $# -eq 1 ]] || { echo 'usage: athena "SQL"' >&2; exit 2; }
+aws_() { command aws "$@"; }
+id=$(aws_ athena start-query-execution --work-group hybrid-model-gateway \
+  --query-execution-context Database=hybrid_model_gateway \
+  --query-string "$1" --query QueryExecutionId --output text)
+while :; do
+  state=$(aws_ athena get-query-execution --query-execution-id "$id" \
+    --query QueryExecution.Status.State --output text)
+  case $state in SUCCEEDED | FAILED | CANCELLED) break ;; esac
+  sleep 1
+done
+if [[ $state != SUCCEEDED ]]; then
+  aws_ athena get-query-execution --query-execution-id "$id" \
+    --query QueryExecution.Status.StateChangeReason --output text >&2
+  exit 1
+fi
+aws_ athena get-query-results --query-execution-id "$id" --output json |
+  jq -r '.ResultSet.Rows[] | [.Data[].VarCharValue // ""] | @tsv' | column -t -s $'\t'
+aws_ athena get-query-execution --query-execution-id "$id" \
+  --query 'QueryExecution.Statistics.DataScannedInBytes' --output text |
+  awk '{ printf "(%.1f KB scanned)\n", $1 / 1024 }'
