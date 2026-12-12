@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""backfill-history [--send]
+
+Copies the main events that reached CloudWatch Logs before the history's
+subscription filter existed into the history stream, so Athena covers every
+request since the gateway went live (issue #5, A3).
+
+A stream that decompresses CloudWatch Logs accepts records only from
+CloudWatch, so the events are replayed into a temporary log group subscribed
+to the same stream, with their original timestamps. They go through the same
+decompression, extraction and Parquet conversion as live traffic (ADR-0009),
+and the group is removed afterwards. The window ends
+when the subscription filter was created, so nothing is sent twice, and it
+uses the subscription's own filter pattern, so health checks stay out.
+
+Without --send it only reports what it would send. Uses the caller's AWS
+credentials (AWS_PROFILE, AWS_REGION) through the aws CLI.
+"""
+import json
+import subprocess
+import sys
+import tempfile
+import time
+
+LOG_GROUP = "/hybrid-model-gateway/gateway"
+FILTER_NAME = "hybrid-model-gateway-history"
+STREAM = "hybrid-model-gateway-history"
+BACKFILL_GROUP = "/hybrid-model-gateway/backfill"
+EVENTS_PER_CALL = 500  # well under PutLogEvents' 10,000 events and 1 MB
+
+
+def aws(*args):
+    p = subprocess.run(["aws", *args, "--output", "json"], capture_output=True, text=True)
+    if p.returncode != 0:
+        sys.exit(f"aws {args[0]} {args[1]} failed: {p.stderr.strip()}")
+    return json.loads(p.stdout) if p.stdout.strip() else {}
+
+
+def main():
+    send = sys.argv[1:] == ["--send"]
+
+    sub = aws("logs", "describe-subscription-filters", "--log-group-name", LOG_GROUP,
+              "--filter-name-prefix", FILTER_NAME)["subscriptionFilters"][0]
+    end = sub["creationTime"]  # ms; live delivery covers everything after
+    pattern = sub["filterPattern"]
+
+    events = aws("logs", "filter-log-events", "--log-group-name", LOG_GROUP,
+                 "--start-time", "0", "--end-time", str(end - 1),
+                 "--filter-pattern", pattern)["events"]
+    events.sort(key=lambda e: e["timestamp"])
+    print(f"{len(events)} main events before the subscription "
+          f"(ends {end}), pattern {pattern}")
+    if not events or not send:
+        return
+
+    # A stream that decompresses CloudWatch Logs accepts records only from
+    # CloudWatch, so the old events go back through it: into a temporary
+    # log group subscribed to the same stream. Not the gateway's own group,
+    # whose metric filters would count them twice and could fire the SLO
+    # alarms.
+    aws("logs", "create-log-group", "--log-group-name", BACKFILL_GROUP)
+    try:
+        aws("logs", "put-retention-policy", "--log-group-name", BACKFILL_GROUP,
+            "--retention-in-days", "1")
+        aws("logs", "create-log-stream", "--log-group-name", BACKFILL_GROUP,
+            "--log-stream-name", "backfill")
+        aws("logs", "put-subscription-filter", "--log-group-name", BACKFILL_GROUP,
+            "--filter-name", FILTER_NAME, "--filter-pattern", "",
+            "--destination-arn", sub["destinationArn"], "--role-arn", sub["roleArn"])
+
+        for i in range(0, len(events), EVENTS_PER_CALL):
+            batch = [{"timestamp": e["timestamp"], "message": e["message"]}
+                     for e in events[i:i + EVENTS_PER_CALL]]
+            with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+                json.dump(batch, f)
+                f.flush()
+                aws("logs", "put-log-events", "--log-group-name", BACKFILL_GROUP,
+                    "--log-stream-name", "backfill", "--log-events", f"file://{f.name}")
+        print(f"replayed {len(events)} events through {BACKFILL_GROUP}")
+        # The subscription forwards within seconds; leave it time to drain.
+        time.sleep(90)
+    finally:
+        aws("logs", "delete-log-group", "--log-group-name", BACKFILL_GROUP)
+        print(f"removed {BACKFILL_GROUP}")
+
+
+if __name__ == "__main__":
+    main()
