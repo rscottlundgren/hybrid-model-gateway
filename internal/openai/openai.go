@@ -21,11 +21,12 @@ type ChatRequest struct {
 	Model    string    `json:"model"`
 	Messages []Message `json:"messages"`
 	// MaxCompletionTokens replaces MaxTokens in newer clients; either works.
-	MaxTokens           *int     `json:"max_tokens,omitempty"`
-	MaxCompletionTokens *int     `json:"max_completion_tokens,omitempty"`
-	Temperature         *float64 `json:"temperature,omitempty"`
-	Stop                Stop     `json:"stop,omitempty"`
-	Stream              bool     `json:"stream,omitempty"`
+	MaxTokens           *int           `json:"max_tokens,omitempty"`
+	MaxCompletionTokens *int           `json:"max_completion_tokens,omitempty"`
+	Temperature         *float64       `json:"temperature,omitempty"`
+	Stop                Stop           `json:"stop,omitempty"`
+	Stream              bool           `json:"stream,omitempty"`
+	StreamOptions       *StreamOptions `json:"stream_options,omitempty"`
 	// Tools is kept only to say clearly that tool calling is not supported
 	// yet, instead of silently dropping it.
 	Tools json.RawMessage `json:"tools,omitempty"`
