@@ -87,7 +87,7 @@ func (b *Bedrock) Chat(ctx context.Context, req *openai.ChatRequest) (*Result, e
 	}
 	out, err := b.client.Converse(ctx, in)
 	if err != nil {
-		return nil, fmt.Errorf("bedrock converse: %w", err)
+		return nil, wrapBedrock("bedrock converse", err)
 	}
 	res := fromConverse(out)
 	res.Model = b.modelID
@@ -108,7 +108,7 @@ func (b *Bedrock) ChatStream(ctx context.Context, req *openai.ChatRequest, onTex
 		InferenceConfig: in.InferenceConfig,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("bedrock converse stream: %w", err)
+		return nil, wrapBedrock("bedrock converse stream", err)
 	}
 	defer es.Close()
 
@@ -133,7 +133,7 @@ func consume(ctx context.Context, es eventSource, onText func(string) error) (*R
 		case ev, ok := <-events:
 			if !ok {
 				if err := es.Err(); err != nil {
-					return nil, fmt.Errorf("bedrock stream: %w", err)
+					return nil, wrapBedrock("bedrock stream", err)
 				}
 				return res, nil
 			}
@@ -158,6 +158,23 @@ func consume(ctx context.Context, es eventSource, onText func(string) error) (*R
 
 // ErrBadConversation means the messages cannot be sent to Bedrock as given.
 var ErrBadConversation = errors.New("bad conversation")
+
+// ErrThrottled means the provider refused the call because a rate or quota
+// limit was reached: the backend is at capacity, not broken, and the same
+// call may succeed a few seconds later. (The SDK has already retried with
+// backoff by the time this is returned.)
+var ErrThrottled = errors.New("throttled")
+
+// wrapBedrock adds context to a Bedrock error, and marks throttling so the
+// handler can tell the client to come back later.
+func wrapBedrock(op string, err error) error {
+	var throttled *types.ThrottlingException
+	var quota *types.ServiceQuotaExceededException
+	if errors.As(err, &throttled) || errors.As(err, &quota) {
+		return fmt.Errorf("%s: %w: %w", op, ErrThrottled, err)
+	}
+	return fmt.Errorf("%s: %w", op, err)
+}
 
 // toConverse maps an OpenAI request onto the Converse API:
 //   - system and developer messages become Converse's separate system field;

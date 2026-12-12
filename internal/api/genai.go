@@ -52,14 +52,10 @@ func startBackendSpan(ctx context.Context, be backend.Backend, req *openai.ChatR
 func endBackendSpan(span trace.Span, res *backend.Result, err error) {
 	defer span.End()
 	if err != nil {
-		switch {
-		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-			span.SetAttributes(attribute.String("error.type", "canceled"))
+		kind := errorType(err)
+		span.SetAttributes(attribute.String("error.type", kind))
+		if kind == "canceled" {
 			return
-		case errors.Is(err, backend.ErrBadConversation):
-			span.SetAttributes(attribute.String("error.type", "bad_conversation"))
-		default:
-			span.SetAttributes(attribute.String("error.type", "backend_error"))
 		}
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "backend call failed")
@@ -71,6 +67,22 @@ func endBackendSpan(span trace.Span, res *backend.Result, err error) {
 		attribute.Int("gen_ai.usage.input_tokens", res.InputTokens),
 		attribute.Int("gen_ai.usage.output_tokens", res.OutputTokens),
 	)
+}
+
+// errorType names a backend failure for the span and the main event:
+// canceled (the client went away or a deadline passed), bad_conversation,
+// throttled (the provider is at capacity), or backend_error.
+func errorType(err error) string {
+	switch {
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return "canceled"
+	case errors.Is(err, backend.ErrBadConversation):
+		return "bad_conversation"
+	case errors.Is(err, backend.ErrThrottled):
+		return "throttled"
+	default:
+		return "backend_error"
+	}
 }
 
 // backendModel is the provider's model ID, when the backend knows it before

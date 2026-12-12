@@ -3,6 +3,7 @@ package backend
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -136,5 +137,31 @@ func TestChatStreamRejectsBadConversation(t *testing.T) {
 		func(string) error { return nil })
 	if !errors.Is(err, ErrBadConversation) || *got != nil {
 		t.Errorf("err = %v, request sent = %v; want ErrBadConversation and nothing sent", err, *got != nil)
+	}
+}
+
+func TestThrottlingIsMarked(t *testing.T) {
+	throttle := &types.ThrottlingException{Message: aws.String("Too many requests")}
+	for name, b := range map[string]*Bedrock{
+		// Refused before the stream starts (the usual case)...
+		"at start": {modelID: "model-x", stream: func(context.Context, *bedrockruntime.ConverseStreamInput) (eventSource, error) {
+			return nil, fmt.Errorf("operation error: %w", throttle)
+		}},
+		// ...or reported by the stream itself.
+		"in stream": func() *Bedrock { b, _ := streaming(newFakeEvents(throttle)); return b }(),
+	} {
+		_, err := b.ChatStream(t.Context(), request(t, `{"model":"m","messages":[{"role":"user","content":"hi"}]}`),
+			func(string) error { return nil })
+		if !errors.Is(err, ErrThrottled) || !errors.As(err, &throttle) {
+			t.Errorf("%s: err = %v, want ErrThrottled wrapping the Bedrock error", name, err)
+		}
+	}
+
+	// Other failures are not throttling.
+	b, _ := streaming(newFakeEvents(errors.New("connection reset")))
+	_, err := b.ChatStream(t.Context(), request(t, `{"model":"m","messages":[{"role":"user","content":"hi"}]}`),
+		func(string) error { return nil })
+	if errors.Is(err, ErrThrottled) {
+		t.Errorf("err = %v, should not be ErrThrottled", err)
 	}
 }

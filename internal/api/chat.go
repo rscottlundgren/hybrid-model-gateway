@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/backend"
@@ -142,10 +143,31 @@ func writeBackendError(w http.ResponseWriter, r *http.Request, be backend.Backen
 		return // the client went away; nobody is listening
 	}
 	logBackendError(r, be, err)
+	if errors.Is(err, backend.ErrThrottled) {
+		// At capacity, not broken: 503 with Retry-After tells OpenAI clients
+		// to wait and try again. It still counts against the SLO: it's the
+		// gateway's capacity that fell short.
+		w.Header().Set("Retry-After", strconv.Itoa(int(ThrottledRetryAfter/time.Second)))
+		openai.WriteError(w, http.StatusServiceUnavailable, openai.ErrServer,
+			be.Name()+" is at capacity; retry in "+ThrottledRetryAfter.String())
+		return
+	}
 	openai.WriteError(w, http.StatusBadGateway, openai.ErrServer, be.Name()+" backend failed")
 }
 
+// ThrottledRetryAfter is how long a throttled client is told to wait.
+// Bedrock's per-minute quotas refill continuously, so a few seconds is
+// usually enough.
+const ThrottledRetryAfter = 10 * time.Second
+
+// logBackendError puts the failure on the request's main event, where the
+// SLO's errors are counted and investigated, and logs the full detail.
 func logBackendError(r *http.Request, be backend.Backend, err error) {
+	msg := err.Error()
+	if len(msg) > 500 {
+		msg = msg[:500]
+	}
+	wide.Add(r.Context(), slog.String("error.type", errorType(err)), slog.String("error.message", msg))
 	slog.ErrorContext(r.Context(), "backend failed",
 		"event.name", "gen_ai.backend.error", "gen_ai.backend", be.Name(), "error.message", err.Error())
 }

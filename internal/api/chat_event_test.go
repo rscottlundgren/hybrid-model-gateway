@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -167,5 +168,35 @@ func TestAutoWithNothingConfigured(t *testing.T) {
 	rec := post(t, Deps{}, `{"model":"hmg-auto","messages":[{"role":"user","content":"hi"}]}`)
 	if rec.Code != 503 || !strings.Contains(rec.Body.String(), "hmg-auto is not configured") {
 		t.Errorf("status %d, body %s", rec.Code, rec.Body)
+	}
+}
+
+func TestBackendFailureStatusAndEvent(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		err        error
+		status     int
+		retryAfter string
+		errType    string
+	}{
+		{"throttled", fmt.Errorf("bedrock converse: %w: 429", backend.ErrThrottled), http.StatusServiceUnavailable, "10", "throttled"},
+		{"broken", errors.New("bedrock converse: access denied"), http.StatusBadGateway, "", "backend_error"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &providerFake{fakeStreamer{err: tc.err}}
+			var buf bytes.Buffer
+			h := LogRequests(logging.New(&buf, slog.LevelInfo), NewHandler(Deps{Bedrock: fake}))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/completions",
+				strings.NewReader(`{"model":"hmg-bedrock","messages":[{"role":"user","content":"hi"}]}`)))
+
+			if rec.Code != tc.status || rec.Header().Get("Retry-After") != tc.retryAfter {
+				t.Errorf("status %d, Retry-After %q; want %d, %q", rec.Code, rec.Header().Get("Retry-After"), tc.status, tc.retryAfter)
+			}
+			// The cause is on the main event itself, not only on a separate
+			// log line.
+			ev := lastEvent(t, &buf)
+			checkFields(t, ev, map[string]any{"main": true, "error.type": tc.errType, "error.message": tc.err.Error()})
+		})
 	}
 }
