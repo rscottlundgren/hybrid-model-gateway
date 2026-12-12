@@ -89,7 +89,7 @@ func TestListModels(t *testing.T) {
 			t.Errorf("%s: owned_by is empty", m.ID)
 		}
 	}
-	for _, want := range []string{"hmg-home", "hmg-bedrock"} {
+	for _, want := range []string{"hmg-auto", "hmg-home", "hmg-bedrock"} {
 		if !ids[want] {
 			t.Errorf("model %q not listed", want)
 		}

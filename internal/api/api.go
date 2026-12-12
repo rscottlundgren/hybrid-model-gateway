@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/backend"
+	"github.com/rscottlundgren/hybrid-model-gateway/internal/router"
 )
 
 // Deps are the backends the routes call. A nil backend answers 503, so the
@@ -15,6 +16,8 @@ type Deps struct {
 	Bedrock backend.Backend
 	// Home is the home node's model (Ollama), behind hmg-home.
 	Home backend.Backend
+	// Route decides where hmg-auto requests go.
+	Route router.Rule
 }
 
 // NewHandler returns the gateway's routes.
@@ -49,6 +52,7 @@ var listedSince = time.Date(2026, time.December, 11, 0, 0, 0, 0, time.UTC).Unix(
 var models = modelList{
 	Object: "list",
 	Data: []model{
+		{ID: "hmg-auto", Object: "model", Created: listedSince, OwnedBy: "gateway"},
 		{ID: "hmg-home", Object: "model", Created: listedSince, OwnedBy: "home"},
 		{ID: "hmg-bedrock", Object: "model", Created: listedSince, OwnedBy: "aws-bedrock"},
 	},

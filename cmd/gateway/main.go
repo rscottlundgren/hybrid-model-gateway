@@ -17,6 +17,7 @@ import (
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/backend"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/config"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/logging"
+	"github.com/rscottlundgren/hybrid-model-gateway/internal/router"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/telemetry"
 )
 
@@ -54,7 +55,8 @@ func main() {
 		Addr: cfg.Addr,
 		// LogRequests is outermost so its main event covers everything;
 		// Trace inside it puts the span's IDs on that event.
-		Handler:           api.LogRequests(slog.Default(), api.Trace(tp, api.NewHandler(api.Deps{Bedrock: bedrock, Home: home}))),
+		Handler: api.LogRequests(slog.Default(), api.Trace(tp, api.NewHandler(api.Deps{Bedrock: bedrock, Home: home,
+			Route: router.Rule{MaxHomePromptTokens: cfg.RouteMaxHomePromptTokens}}))),
 		ReadHeaderTimeout: 10 * time.Second,
 		// Keep idle connections open longer than the ALB's 600-second idle
 		// timeout, so the ALB, not the gateway, closes them (ADR-0002).
@@ -71,7 +73,8 @@ func main() {
 			"hmg.bedrock.model", cfg.BedrockModel, "cloud.region", bedrock.Region(),
 			"otel.traces.exporter", exporter,
 			"hmg.home.configured", cfg.OllamaURL != "", "hmg.ollama.url", cfg.OllamaURL,
-			"hmg.ollama.model", cfg.OllamaModel)
+			"hmg.ollama.model", cfg.OllamaModel,
+			"hmg.route.max_home_prompt_tokens", cfg.RouteMaxHomePromptTokens)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logging.Fatal(slog.Default(), "server failed",
 				"event.name", "process.start", "error.message", err.Error())

@@ -33,8 +33,15 @@ func (d Deps) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	requestFields(r.Context(), &req)
 
+	// hmg-auto lets the gateway choose; the other two name a backend. Either
+	// way the main event says where the request went and why.
 	var be backend.Backend
+	reason := "requested"
 	switch req.Model {
+	case "hmg-auto":
+		dec := d.Route.Pick(&req, d.Home, d.Bedrock)
+		be, reason = dec.Backend, dec.Reason
+		wide.Add(r.Context(), slog.Int("hmg.route.estimated_prompt_tokens", dec.PromptTokens))
 	case "hmg-bedrock":
 		be = d.Bedrock
 	case "hmg-home":
@@ -44,11 +51,13 @@ func (d Deps) chat(w http.ResponseWriter, r *http.Request) {
 			"model "+req.Model+" does not exist; GET /v1/models lists the models")
 		return
 	}
+	wide.Add(r.Context(), slog.String("hmg.route.reason", reason))
 	if be == nil {
 		openai.WriteError(w, http.StatusServiceUnavailable, openai.ErrServer, req.Model+" is not configured")
 		return
 	}
 	backendFields(r.Context(), be)
+	w.Header().Set("X-HMG-Route", reason)
 
 	if req.Stream {
 		st, ok := be.(backend.Streamer)

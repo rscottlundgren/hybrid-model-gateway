@@ -13,6 +13,7 @@ import (
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/backend"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/logging"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/openai"
+	"github.com/rscottlundgren/hybrid-model-gateway/internal/router"
 )
 
 // providerFake is a streaming fake that also names its provider, as the
@@ -110,5 +111,61 @@ func TestMainEventForFailedChat(t *testing.T) {
 	})
 	if _, ok := ev["gen_ai.usage.output_tokens"]; ok {
 		t.Error("a failed request has no token counts")
+	}
+}
+
+// hmg-auto sends a short prompt home and a long one to Bedrock, and says so
+// on the main event and in a header.
+func TestAutoRoutesByPromptLength(t *testing.T) {
+	home := &fakeBackend{res: &backend.Result{Model: "qwen", Text: "from home"}}
+	bedrock := &fakeBackend{res: &backend.Result{Model: "claude", Text: "from bedrock"}}
+	d := Deps{Home: home, Bedrock: bedrock, Route: router.Rule{MaxHomePromptTokens: 50}}
+	long := strings.Repeat("go ", 100) // 300 chars, about 79 tokens
+
+	cases := []struct {
+		prompt, backend, reason string
+	}{
+		{"Reverse a slice.", "fake", router.ShortPrompt},
+		{long, "fake", router.LongPrompt},
+	}
+	for _, c := range cases {
+		body := `{"model":"hmg-auto","messages":[{"role":"user","content":"` + c.prompt + `"}]}`
+		rec := post(t, d, body)
+		if rec.Header().Get("X-HMG-Route") != c.reason {
+			t.Errorf("X-HMG-Route = %q, want %q", rec.Header().Get("X-HMG-Route"), c.reason)
+		}
+		want := "from home"
+		if c.reason == router.LongPrompt {
+			want = "from bedrock"
+		}
+		if !strings.Contains(rec.Body.String(), want) || !strings.Contains(rec.Body.String(), `"model":"hmg-auto"`) {
+			t.Errorf("%s: body = %s", c.reason, rec.Body)
+		}
+
+		ev := postLogged(t, d, body)
+		if ev["hmg.route.reason"] != c.reason || ev["gen_ai.request.model"] != "hmg-auto" {
+			t.Errorf("event route = %v, model %v", ev["hmg.route.reason"], ev["gen_ai.request.model"])
+		}
+		if n, _ := ev["hmg.route.estimated_prompt_tokens"].(float64); n <= 0 {
+			t.Errorf("estimated tokens = %v", ev["hmg.route.estimated_prompt_tokens"])
+		}
+	}
+}
+
+func TestNamedModelsAreRequestedRoutes(t *testing.T) {
+	ev := postLogged(t, Deps{Bedrock: &fakeBackend{res: &backend.Result{Text: "x"}}},
+		`{"model":"hmg-bedrock","messages":[{"role":"user","content":"hi"}]}`)
+	if ev["hmg.route.reason"] != "requested" {
+		t.Errorf("hmg.route.reason = %v, want requested", ev["hmg.route.reason"])
+	}
+	if _, ok := ev["hmg.route.estimated_prompt_tokens"]; ok {
+		t.Error("only hmg-auto estimates")
+	}
+}
+
+func TestAutoWithNothingConfigured(t *testing.T) {
+	rec := post(t, Deps{}, `{"model":"hmg-auto","messages":[{"role":"user","content":"hi"}]}`)
+	if rec.Code != 503 || !strings.Contains(rec.Body.String(), "hmg-auto is not configured") {
+		t.Errorf("status %d, body %s", rec.Code, rec.Body)
 	}
 }
