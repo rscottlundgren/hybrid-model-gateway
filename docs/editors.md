@@ -81,6 +81,12 @@ models:
 ```
 
 Put the key in `~/.continue/.env` as `HMG_API_KEY=hmg_...` (not in git).
+That file holds the key in plain text: Continue reads it as data and can't
+call a password manager. Keep it private (`chmod 600`), and revoke the key
+when you stop using the gateway. 1Password's Environments feature can serve
+such a file from the vault without writing it to disk, where available;
+launching the editor through `op run` is the other way to keep the key out
+of files.
 No `autocomplete` role, and no `tool_use` capability, for the reasons above.
 
 ## Aider
