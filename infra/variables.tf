@@ -56,3 +56,9 @@ variable "bedrock_model" {
   type        = string
   default     = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
 }
+
+variable "bedrock_price_per_mtok" {
+  description = "Bedrock list price for the configured model, US$ per million tokens, used only in cost queries. Claude Haiku 4.5 on-demand as of 2026-12."
+  type        = object({ input = number, output = number })
+  default     = { input = 1.0, output = 5.0 }
+}
