@@ -64,7 +64,8 @@ func main() {
 		// LogRequests is outermost so its main event covers everything;
 		// Trace inside it puts the span's IDs on that event.
 		Handler: api.LogRequests(slog.Default(), api.Trace(tp, api.NewHandler(api.Deps{Bedrock: bedrock, Home: home,
-			Route: router.Rule{MaxHomePromptTokens: cfg.RouteMaxHomePromptTokens}}))),
+			Route:       router.Rule{MaxHomePromptTokens: cfg.RouteMaxHomePromptTokens},
+			HomeBreaker: homeBreaker}))),
 		ReadHeaderTimeout: 10 * time.Second,
 		// Keep idle connections open longer than the ALB's 600-second idle
 		// timeout, so the ALB, not the gateway, closes them (ADR-0002).

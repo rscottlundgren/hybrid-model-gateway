@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/backend"
+	"github.com/rscottlundgren/hybrid-model-gateway/internal/breaker"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/router"
 )
 
@@ -18,6 +19,9 @@ type Deps struct {
 	Home backend.Backend
 	// Route decides where hmg-auto requests go.
 	Route router.Rule
+	// HomeBreaker tracks the home node's health (ADR-0004); nil means no
+	// breaker, and the home node is always tried.
+	HomeBreaker *breaker.Breaker
 }
 
 // NewHandler returns the gateway's routes.

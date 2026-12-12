@@ -107,3 +107,19 @@ func TestConcurrentUse(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestReleaseFreesTheTrial(t *testing.T) {
+	c := &clock{t: time.Unix(0, 0)}
+	b, _ := newBreaker(c)
+	for range 3 {
+		b.Failure("down")
+	}
+	c.add(10 * time.Second)
+	if !b.Allow() || b.Allow() {
+		t.Fatal("want exactly one trial")
+	}
+	b.Release() // the trial's client hung up: no verdict
+	if b.State() != HalfOpen || !b.Allow() {
+		t.Fatal("after Release, still half-open, and the next trial is allowed")
+	}
+}

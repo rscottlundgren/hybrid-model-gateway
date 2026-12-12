@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -42,10 +43,24 @@ func (d Deps) chat(w http.ResponseWriter, r *http.Request) {
 		dec := d.Route.Pick(&req, d.Home, d.Bedrock)
 		be, reason = dec.Backend, dec.Reason
 		wide.Add(r.Context(), slog.Int("hmg.route.estimated_prompt_tokens", dec.PromptTokens))
+		// The rule chose home, but the breaker says home is down: Bedrock
+		// takes it, if there is a Bedrock.
+		if be != nil && be == d.Home && d.Bedrock != nil && !d.homeAllowed(r) {
+			be, reason = d.Bedrock, HomeUnhealthy
+		}
 	case "hmg-bedrock":
 		be = d.Bedrock
 	case "hmg-home":
 		be = d.Home
+		// Asked for home by name: no silent fallback, but no waiting on a
+		// node that's known to be down either.
+		if be != nil && !d.homeAllowed(r) {
+			w.Header().Set("Retry-After", fmt.Sprint(int(d.HomeBreaker.CoolDown.Seconds())))
+			openai.WriteError(w, http.StatusServiceUnavailable, openai.ErrServer,
+				"the home node is unavailable right now; hmg-auto would use Bedrock instead")
+			wide.Add(r.Context(), slog.String("hmg.route.reason", HomeUnhealthy))
+			return
+		}
 	default:
 		openai.WriteError(w, http.StatusNotFound, openai.ErrInvalidRequest,
 			"model "+req.Model+" does not exist; GET /v1/models lists the models")
@@ -65,13 +80,14 @@ func (d Deps) chat(w http.ResponseWriter, r *http.Request) {
 			openai.WriteError(w, http.StatusBadRequest, openai.ErrInvalidRequest, req.Model+" does not support streaming")
 			return
 		}
-		streamChat(w, r, &req, st)
+		d.streamChat(w, r, &req, st)
 		return
 	}
 
 	ctx, span := startBackendSpan(r.Context(), be, &req)
 	res, err := be.Chat(ctx, &req)
 	endBackendSpan(span, res, err)
+	d.homeOutcome(r, be, err)
 	if err != nil {
 		writeBackendError(w, r, be, err)
 		return
@@ -125,7 +141,7 @@ func logBackendError(r *http.Request, be backend.Backend, err error) {
 // when the first piece of text arrives, so a failure before that (a bad
 // conversation, access denied, throttling) still gets a proper HTTP status.
 // After the stream starts, a failure becomes an error event.
-func streamChat(w http.ResponseWriter, r *http.Request, req *openai.ChatRequest, be backend.Streamer) {
+func (d Deps) streamChat(w http.ResponseWriter, r *http.Request, req *openai.ChatRequest, be backend.Streamer) {
 	began := time.Now()
 	id, created := "chatcmpl-"+randomID(), began.Unix()
 	chunk := func(c openai.ChunkChoice) openai.ChatChunk {
@@ -162,6 +178,7 @@ func streamChat(w http.ResponseWriter, r *http.Request, req *openai.ChatRequest,
 		return stream.Send(chunk(openai.ChunkChoice{Delta: openai.Delta{Content: text}}))
 	})
 	endBackendSpan(span, res, err)
+	d.homeOutcome(r, be, err)
 	if err != nil {
 		if stream == nil {
 			writeBackendError(w, r, be, err)
@@ -195,6 +212,38 @@ func streamChat(w http.ResponseWriter, r *http.Request, req *openai.ChatRequest,
 		}
 	}
 	_ = stream.Done()
+}
+
+// HomeUnhealthy is the route reason when the breaker kept a request away
+// from the home node.
+const HomeUnhealthy = "home_unhealthy"
+
+// homeAllowed asks the home breaker whether a request may go home, and
+// records its state on the main event. Without a breaker, it may.
+func (d Deps) homeAllowed(r *http.Request) bool {
+	if d.HomeBreaker == nil {
+		return true
+	}
+	ok := d.HomeBreaker.Allow()
+	wide.Add(r.Context(), slog.String("hmg.breaker.state", d.HomeBreaker.State().String()))
+	return ok
+}
+
+// homeOutcome tells the home breaker how a call to the home node went.
+// Failures that say nothing about the node's health, a client that went
+// away or a conversation the backend rightly refused, count as neither.
+func (d Deps) homeOutcome(r *http.Request, be backend.Backend, err error) {
+	if d.HomeBreaker == nil || be != d.Home {
+		return
+	}
+	switch {
+	case err == nil:
+		d.HomeBreaker.Success("request ok")
+	case r.Context().Err() != nil, errors.Is(err, backend.ErrBadConversation):
+		d.HomeBreaker.Release()
+	default:
+		d.HomeBreaker.Failure("request: " + err.Error())
+	}
 }
 
 // requestFields puts what the client asked for on the main event. Prompts

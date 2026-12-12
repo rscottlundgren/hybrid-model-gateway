@@ -134,6 +134,15 @@ func (b *Breaker) Failure(reason string) {
 	b.emit(t2)
 }
 
+// Release ends a call whose outcome says nothing about the dependency's
+// health (the client hung up, or sent a request the dependency rightly
+// refused), so a half-open trial isn't left waiting for a verdict.
+func (b *Breaker) Release() {
+	b.mu.Lock()
+	b.trial = false
+	b.mu.Unlock()
+}
+
 // tick moves an open breaker to half-open once the cool-down has passed.
 // Call with the lock held.
 func (b *Breaker) tick() *Transition {
