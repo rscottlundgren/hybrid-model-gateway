@@ -11,12 +11,15 @@ import (
 	"syscall"
 	"time"
 
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"go.opentelemetry.io/otel"
 
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/api"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/backend"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/breaker"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/config"
+	"github.com/rscottlundgren/hybrid-model-gateway/internal/keys"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/logging"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/router"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/telemetry"
@@ -52,6 +55,24 @@ func main() {
 		go breaker.Probe(probeCtx, homeBreaker, cfg.HomeProbeInterval, 2*time.Second, ollama.Ping)
 	}
 
+	handler := api.NewHandler(api.Deps{Bedrock: bedrock, Home: home,
+		Route:       router.Rule{MaxHomePromptTokens: cfg.RouteMaxHomePromptTokens},
+		HomeBreaker: homeBreaker, HomeFirstTokenTimeout: cfg.HomeFirstTokenTimeout})
+
+	// API keys (ADR-0003): checked against DynamoDB when a table is set.
+	if cfg.KeysTable != "" {
+		awsCfg, err := awsconfig.LoadDefaultConfig(context.Background())
+		if err != nil {
+			logging.Fatal(slog.Default(), "cannot set up the key store",
+				"event.name", "config.load", "error.message", err.Error())
+		}
+		store := &keys.Dynamo{Client: dynamodb.NewFromConfig(awsCfg), Table: cfg.KeysTable}
+		handler = api.RequireKey(keys.NewChecker(store), handler)
+	} else {
+		slog.Warn("API keys are off: every request is accepted (set HMG_KEYS_TABLE)",
+			"event.name", "config.load")
+	}
+
 	tp, exporter, err := telemetry.Setup(context.Background())
 	if err != nil {
 		logging.Fatal(slog.Default(), "cannot set up tracing",
@@ -62,10 +83,9 @@ func main() {
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		// LogRequests is outermost so its main event covers everything;
-		// Trace inside it puts the span's IDs on that event.
-		Handler: api.LogRequests(slog.Default(), api.Trace(tp, api.NewHandler(api.Deps{Bedrock: bedrock, Home: home,
-			Route:       router.Rule{MaxHomePromptTokens: cfg.RouteMaxHomePromptTokens},
-			HomeBreaker: homeBreaker, HomeFirstTokenTimeout: cfg.HomeFirstTokenTimeout}))),
+		// Trace inside it puts the span's IDs on that event; RequireKey
+		// inside both, so refused requests are logged and traced too.
+		Handler:           api.LogRequests(slog.Default(), api.Trace(tp, handler)),
 		ReadHeaderTimeout: 10 * time.Second,
 		// Keep idle connections open longer than the ALB's 600-second idle
 		// timeout, so the ALB, not the gateway, closes them (ADR-0002).
@@ -83,7 +103,8 @@ func main() {
 			"otel.traces.exporter", exporter,
 			"hmg.home.configured", cfg.OllamaURL != "", "hmg.ollama.url", cfg.OllamaURL,
 			"hmg.ollama.model", cfg.OllamaModel,
-			"hmg.route.max_home_prompt_tokens", cfg.RouteMaxHomePromptTokens)
+			"hmg.route.max_home_prompt_tokens", cfg.RouteMaxHomePromptTokens,
+			"hmg.auth.enabled", cfg.KeysTable != "")
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logging.Fatal(slog.Default(), "server failed",
 				"event.name", "process.start", "error.message", err.Error())

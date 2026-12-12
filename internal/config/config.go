@@ -50,6 +50,10 @@ type Config struct {
 	// prompt near the routing limit takes about a minute just to read on
 	// the home CPU, hence the generous default.
 	HomeFirstTokenTimeout time.Duration
+	// KeysTable is the DynamoDB table of API-key hashes (HMG_KEYS_TABLE).
+	// Empty turns key checks off, for running on a laptop; the gateway
+	// warns at startup when it does.
+	KeysTable string
 	// OllamaModel is the Ollama model behind hmg-home (HMG_OLLAMA_MODEL).
 	// The default is Qwen3-Coder 30B: a mixture of experts that uses about
 	// 3B parameters per token, so on the home node's CPU it writes about
@@ -97,6 +101,8 @@ func load(getenv func(string) string) (Config, error) {
 		}
 		cfg.OllamaURL = strings.TrimRight(v, "/")
 	}
+
+	cfg.KeysTable = getenv("HMG_KEYS_TABLE")
 
 	if v := getenv("HMG_OLLAMA_MODEL"); v != "" {
 		cfg.OllamaModel = v

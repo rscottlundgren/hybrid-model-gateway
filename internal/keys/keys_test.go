@@ -1,41 +1,11 @@
 package keys
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 )
-
-// memStore is a Store in memory.
-type memStore struct {
-	recs  map[string]*Record
-	gets  int
-	fails error
-}
-
-func (m *memStore) Get(_ context.Context, h string) (*Record, error) {
-	m.gets++
-	if m.fails != nil {
-		return nil, m.fails
-	}
-	if r, ok := m.recs[h]; ok {
-		c := *r
-		return &c, nil
-	}
-	return nil, ErrNotFound
-}
-func (m *memStore) Put(_ context.Context, r *Record) error { m.recs[r.Hash] = r; return nil }
-func (m *memStore) List(context.Context) ([]Record, error) { return nil, nil }
-func (m *memStore) Revoke(_ context.Context, id string) error {
-	for _, r := range m.recs {
-		if r.ID == id {
-			r.Disabled = true
-		}
-	}
-	return nil
-}
 
 func TestNewKey(t *testing.T) {
 	key, r := New("rscott", time.Unix(0, 0))
@@ -59,7 +29,7 @@ func TestWellFormed(t *testing.T) {
 }
 
 func TestCheck(t *testing.T) {
-	store := &memStore{recs: map[string]*Record{}}
+	store := NewMemStore()
 	good, r := New("rscott", time.Now())
 	_ = store.Put(t.Context(), r)
 	revoked, r2 := New("old laptop", time.Now())
@@ -79,7 +49,7 @@ func TestCheck(t *testing.T) {
 }
 
 func TestCheckCaches(t *testing.T) {
-	store := &memStore{recs: map[string]*Record{}}
+	store := NewMemStore()
 	key, r := New("rscott", time.Now())
 	_ = store.Put(t.Context(), r)
 	now := time.Unix(1000, 0)
@@ -91,8 +61,8 @@ func TestCheckCaches(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if store.gets != 1 {
-		t.Errorf("%d store reads for 5 checks, want 1", store.gets)
+	if store.Gets != 1 {
+		t.Errorf("%d store reads for 5 checks, want 1", store.Gets)
 	}
 
 	// Revoked in the store: still allowed until the cache entry expires.
@@ -108,7 +78,9 @@ func TestCheckCaches(t *testing.T) {
 
 func TestCheckStoreFailureIsNotAnAuthFailure(t *testing.T) {
 	boom := errors.New("ProvisionedThroughputExceeded")
-	c := NewChecker(&memStore{recs: map[string]*Record{}, fails: boom})
+	store := NewMemStore()
+	store.Fail = boom
+	c := NewChecker(store)
 	key, _ := New("x", time.Now())
 	if _, err := c.Check(t.Context(), key); !errors.Is(err, boom) {
 		t.Errorf("err = %v, want the store's error", err)
