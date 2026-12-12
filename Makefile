@@ -33,12 +33,17 @@ clean: ## Remove bin/
 # e.g. AWS_PROFILE=edu-classwork-developer.
 TF := terraform -chdir=infra
 
+# infra-check uses its own working directory (TF_DATA_DIR), so it never
+# touches the one infra-init connected to the real state, and needs no AWS
+# access even on a machine where infra/ is already initialized.
+CHECK := TF_DATA_DIR=.terraform-check
+
 infra-check: ## Check Terraform formatting and validate both configurations (no AWS access)
 	terraform fmt -check -recursive infra
-	terraform -chdir=infra/bootstrap init -backend=false -input=false >/dev/null
-	terraform -chdir=infra/bootstrap validate
-	$(TF) init -backend=false -input=false >/dev/null
-	$(TF) validate
+	$(CHECK) terraform -chdir=infra/bootstrap init -backend=false -input=false >/dev/null
+	$(CHECK) terraform -chdir=infra/bootstrap validate
+	$(CHECK) $(TF) init -backend=false -input=false >/dev/null
+	$(CHECK) $(TF) validate
 
 infra-bootstrap: ## One time: create the state bucket and write infra/backend.hcl
 	terraform -chdir=infra/bootstrap init -input=false

@@ -3,6 +3,7 @@
 
 # Terraform
 .terraform/
+.terraform-check/
 *.tfstate
 *.tfstate.*
 *.tfplan
