@@ -26,7 +26,9 @@ Expect breaking changes until `v1.0.0`; releases are tagged `v0.x`.
   kept out of logs and traces, cost derived at query time, an SLO with
   multiwindow, multi-burn-rate alerts by email [^sre-workbook], and
   tail-sampled traces in X-Ray. A collector on the home node reports its
-  health too. See [ADR-0008](docs/adr/0008-observability-wide-events-slo-and-two-collectors.md).
+  health too. Every request is also kept as Parquet in S3 and queried with
+  Athena. See [ADR-0008](docs/adr/0008-observability-wide-events-slo-and-two-collectors.md)
+  and ADRs 0009 to 0012.
 
 The OpenTelemetry GenAI conventions are still marked *Development*, not
 stable [^otel-genai]. This project pins the version it follows.
@@ -41,7 +43,8 @@ Live at `https://api.hmg.studioelif.dev/v1` (keys are issued by hand).
 | Home node: Ubuntu Server, Ollama (Qwen3-Coder 30B), WireGuard, firewall, SSM | done |
 | Infrastructure (Terraform): VPC, relay, ECS Fargate, ALB, DNS, DynamoDB | done |
 | Observability: wide events, saved queries, SLO alerts, dashboard, X-Ray, k6 | done |
-| Parquet in S3 queried with Athena; Grafana | planned |
+| Request history: Parquet in S3 through Firehose, queried with Athena | done |
+| Grafana | planned |
 | A reusable Terraform module giving new services the same telemetry | future work |
 
 ## Using it
@@ -120,6 +123,12 @@ Deploying, with AWS credentials for the project's account:
   (`terraform -chdir=infra output dashboard_url`).
 - **Questions:** `scripts/insights` lists and runs the saved Logs Insights
   queries (traffic by route, latency, cost, refusals, errors, breaker).
+- **History:** every request's main event since the gateway went live, as
+  Parquet in S3 (ADRs 0009 to 0012). `scripts/athena --saved` lists the saved
+  queries (savings, cost by route, latency, timeline, failures, refusals,
+  home model speed) and `--saved NAME` runs one; `scripts/athena "SQL"` runs
+  any query against the `requests` table. Field names there have
+  underscores for dots (`url.path` is `url_path`).
 - **Load:** `HMG_API_KEY=... k6 run -e SCENARIO=steady load/chat.js`.
 - **Known limit:** the AWS account's Bedrock quota for Claude Haiku 4.5 is
   10 requests a minute, which is also the failover capacity while the home

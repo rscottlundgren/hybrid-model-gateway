@@ -37,7 +37,7 @@ itself.
 | [0005](0005-build-a-small-go-router.md) | Build a small Go router rather than adopt LiteLLM or Agent Router | Accepted |
 | [0007](0007-claude-on-bedrock-through-converse.md) | Call Bedrock through the Converse API, with Claude Haiku 4.5 as the cloud model and Nova Pro as the fallback | Accepted |
 | [0008](0008-observability-wide-events-slo-and-two-collectors.md) | Observe through wide events, alert on an SLO's burn rate, and trace through sampling collectors | Accepted |
-| [0009](0009-firehose-decompresses-cloudwatch-logs-no-lambda.md) | Feed the request history through Firehose's built-in CloudWatch Logs processing, not a Lambda | Proposed |
-| [0010](0010-dotted-field-names-become-underscores.md) | Turn dots in field names into underscores in the history tables | Proposed |
-| [0011](0011-store-the-history-as-parquet.md) | Store the request history as Parquet, converted by Firehose against a Glue schema | Proposed |
-| [0012](0012-partition-projection-not-crawlers.md) | Find the history's partitions with Athena partition projection, not a Glue crawler | Proposed |
+| [0009](0009-firehose-decompresses-cloudwatch-logs-no-lambda.md) | Feed the request history through Firehose's built-in CloudWatch Logs processing, not a Lambda | Accepted |
+| [0010](0010-dotted-field-names-become-underscores.md) | Turn dots in field names into underscores in the history tables | Accepted |
+| [0011](0011-store-the-history-as-parquet.md) | Store the request history as Parquet, converted by Firehose against a Glue schema | Accepted |
+| [0012](0012-partition-projection-not-crawlers.md) | Find the history's partitions with Athena partition projection, not a Glue crawler | Accepted |

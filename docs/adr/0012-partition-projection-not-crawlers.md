@@ -1,6 +1,6 @@
 # ADR-0012: Find the history's partitions with Athena partition projection, not a Glue crawler
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-12
 - **Related:** issue #5; ADR-0011
 
@@ -40,5 +40,15 @@ crawler, no partition maintenance.
 - **Adding partitions by hand or with `MSCK REPAIR TABLE`.** Works, but
   someone or something has to remember to run it every day.
 - **No partitions.** Simplest, but every query scans the whole history.
+
+## Outcome (2026-12-12)
+
+Built as decided (A1): `dt` projected daily from 2026-12-12, with the
+prefix Firehose writes and the template Athena reads defined side by side.
+New days are queryable as soon as they land. One clarification the build
+made explicit: **`dt` is the day Firehose delivered an event**, not the day
+it happened. For live traffic they match; the backfilled events all sit in
+the backfill's day. Questions about when something happened use the
+`timestamp` column.
 
 [^projection]: AWS, "Use partition projection with Amazon Athena." https://docs.aws.amazon.com/athena/latest/ug/partition-projection.html

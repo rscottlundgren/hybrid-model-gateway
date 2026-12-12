@@ -1,6 +1,6 @@
 # ADR-0010: Turn dots in field names into underscores in the history tables
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-12
 - **Related:** issue #5; ADR-0008; ADR-0011
 
@@ -38,5 +38,14 @@ while converting to Parquet; the gateway's events are unchanged.
   field needs a mapping as well as a column; the blanket rule needs neither.
 - **Renaming fields in the gateway.** Would break the OpenTelemetry
   conventions the events deliberately follow (ADR-0008).
+
+## Outcome (2026-12-12)
+
+Built as decided (A2): one setting on Firehose's JSON reader
+(`convert_dots_in_json_keys_to_underscores`). The fields queried back in
+Athena (paths, status, model, backend, route, tokens, key owner, timings,
+Ollama speeds, error type) all landed in their columns; `url.path` is
+`url_path`, and so on. No key collides with another after
+the change.
 
 [^openx]: AWS, "OpenXJsonSerDe" (Amazon Data Firehose API Reference), `ConvertDotsInJsonKeysToUnderscores`. https://docs.aws.amazon.com/firehose/latest/APIReference/API_OpenXJsonSerDe.html

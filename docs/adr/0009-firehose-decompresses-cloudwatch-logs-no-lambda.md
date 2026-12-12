@@ -1,6 +1,6 @@
 # ADR-0009: Feed the request history through Firehose's built-in CloudWatch Logs processing, not a Lambda
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-12
 - **Related:** issue #5; ADR-0008 (wide events); ADR-0010, ADR-0011, ADR-0012
 
@@ -50,5 +50,23 @@ in the pipeline.
 - **Writing to S3 from the gateway.** Couples request handling to a second
   sink and duplicates what the logs already carry; the wide event stays the
   single source of truth.
+
+## Outcome (2026-12-12)
+
+Built as decided (issue #5, A2). The stream unpacks CloudWatch's batches
+and extracts each event with no function in the path; rows reach Athena
+about a minute after the request. Two things the build found:
+
+- **Such a stream accepts records only from CloudWatch.** A direct
+  `PutRecordBatch` is refused ("not originating from CloudWatch"). The
+  backfill (A3) therefore replays old events through a temporary log group
+  subscribed to the same stream, not the gateway's own group, whose metric
+  filters would count them twice and could fire the SLO alarms.
+- **CloudWatch sends an empty control message** when a subscription is
+  created or changed. Extraction leaves nothing of it, so Parquet conversion
+  rejects it to `errors/`: three so far, all harmless.
+
+The subscription also leaves out `/healthz`: the load balancer's checks were
+thousands of rows a day that answer no question.
 
 [^cwl-decompress]: AWS, "Decompress CloudWatch Logs" (Amazon Data Firehose Developer Guide). https://docs.aws.amazon.com/firehose/latest/dev/writing-with-cloudwatch-logs-decompression.html
