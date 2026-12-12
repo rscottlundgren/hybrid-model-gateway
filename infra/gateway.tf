@@ -19,29 +19,11 @@ data "aws_ecr_image" "latest" {
 
 data "aws_caller_identity" "current" {}
 
-# --- Who may call the API, until the gateway issues its own keys --------
+# --- Who may call the API ---------------------------------------------------
 #
-# The endpoint is public, and every request can spend Bedrock credits. Until
-# the gateway checks hmg_ API keys itself (ADR-0003), the load balancer lets
-# a request through only if it carries this one shared token, sent the way
-# OpenAI clients send an API key: "Authorization: Bearer <token>". So editors
-# and tools need no special setup: the token is their API key.
-
-resource "random_password" "edge_token" {
-  length  = 40
-  special = false # the ALB header match treats * and ? as wildcards
-}
-
-resource "aws_secretsmanager_secret" "edge_token" {
-  name                    = "${var.project}/edge-token"
-  description             = "Shared API token the ALB requires until per-user keys exist (ADR-0003)."
-  recovery_window_in_days = 0 # removable at once on teardown
-}
-
-resource "aws_secretsmanager_secret_version" "edge_token" {
-  secret_id     = aws_secretsmanager_secret.edge_token.id
-  secret_string = random_password.edge_token.result
-}
+# The gateway checks every request's API key itself (ADR-0003, keys.tf), so
+# the load balancer forwards everything. Until 2026-12-12 it required one
+# shared token instead, as a stopgap before per-user keys existed.
 
 # --- Load balancer -------------------------------------------------------
 
@@ -141,42 +123,7 @@ resource "aws_lb_listener" "https" {
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-Res-2021-06"
   certificate_arn   = aws_acm_certificate_validation.main.certificate_arn
 
-  # Without the token: the same error shape an OpenAI client shows for a
-  # bad API key.
   default_action {
-    type = "fixed-response"
-    fixed_response {
-      status_code  = "401"
-      content_type = "application/json"
-      message_body = jsonencode({ error = { message = "missing or invalid API key", type = "invalid_request_error" } })
-    }
-  }
-}
-
-resource "aws_lb_listener_rule" "health" {
-  listener_arn = aws_lb_listener.https.arn
-  priority     = 10
-  condition {
-    path_pattern {
-      values = ["/healthz"]
-    }
-  }
-  action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.gateway.arn
-  }
-}
-
-resource "aws_lb_listener_rule" "with_token" {
-  listener_arn = aws_lb_listener.https.arn
-  priority     = 20
-  condition {
-    http_header {
-      http_header_name = "Authorization"
-      values           = ["Bearer ${random_password.edge_token.result}"]
-    }
-  }
-  action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.gateway.arn
   }
@@ -226,6 +173,20 @@ resource "aws_iam_role_policy" "gateway_bedrock" {
   })
 }
 
+# API keys: read one key's record by its hash. Nothing else on the table.
+resource "aws_iam_role_policy" "gateway_keys" {
+  name = "read-api-keys"
+  role = aws_iam_role.gateway_task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["dynamodb:GetItem"]
+      Resource = aws_dynamodb_table.api_keys.arn
+    }]
+  })
+}
+
 # --- The service ---------------------------------------------------------
 
 resource "aws_cloudwatch_log_group" "gateway" {
@@ -258,6 +219,7 @@ resource "aws_ecs_task_definition" "gateway" {
       { name = "HMG_ADDR", value = ":8080" },
       { name = "HMG_BEDROCK_MODEL", value = var.bedrock_model },
       { name = "HMG_OLLAMA_URL", value = "http://${local.home_tunnel_ip}:11434" },
+      { name = "HMG_KEYS_TABLE", value = aws_dynamodb_table.api_keys.name },
       { name = "OTEL_SERVICE_NAME", value = var.project },
       { name = "OTEL_RESOURCE_ATTRIBUTES", value = "service.version=${local.image_tag},deployment.environment.name=aws" },
     ]

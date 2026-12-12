@@ -74,11 +74,6 @@ output "image_tag" {
   value       = local.image_tag
 }
 
-output "edge_token_secret" {
-  description = "Secrets Manager secret holding the API token (scripts read it from there)."
-  value       = aws_secretsmanager_secret.edge_token.name
-}
-
 output "api_keys_table" {
   description = "DynamoDB table of API-key hashes (ADR-0003)."
   value       = aws_dynamodb_table.api_keys.name

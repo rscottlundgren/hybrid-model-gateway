@@ -8,8 +8,6 @@ mock_provider "aws" {
   alias = "dns_parent"
 }
 
-mock_provider "random" {}
-
 variables {
   image_tag = "test" # skip the lookup of the latest pushed image
 }
@@ -84,8 +82,8 @@ run "load_balancer_fits_streaming" {
   }
 
   assert {
-    condition     = aws_lb_listener.https.default_action[0].fixed_response[0].status_code == "401"
-    error_message = "Requests without the token must get 401, not reach the gateway."
+    condition     = aws_lb_listener.https.default_action[0].type == "forward"
+    error_message = "HTTPS goes to the gateway, which checks API keys itself (ADR-0003)."
   }
 }
 

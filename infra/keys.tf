@@ -1,8 +1,7 @@
 # The API-key table (ADR-0003). The gateway issues its own keys: hmg_ plus
 # 256 random bits, shown once. Only a SHA-256 hash of each key is stored,
-# so the table never holds a usable key. The code that reads it, and the
-# task role's permission to, arrive with the API-keys bundle; until then
-# the ALB's shared token guards the endpoint (gateway.tf).
+# so the table never holds a usable key. The gateway reads it (GetItem
+# only, gateway.tf); cmd/hmg-keys issues, lists and revokes keys.
 #
 #   key_hash  (partition key) hex SHA-256 of the key: what a request is checked by
 #   key_id    short public ID, logged on the main event instead of the key
