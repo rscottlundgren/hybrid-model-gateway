@@ -78,3 +78,8 @@ output "api_keys_table" {
   description = "DynamoDB table of API-key hashes (ADR-0003)."
   value       = aws_dynamodb_table.api_keys.name
 }
+
+output "dashboard_url" {
+  description = "The gateway's CloudWatch dashboard."
+  value       = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/${aws_cloudwatch_dashboard.gateway.dashboard_name}"
+}
