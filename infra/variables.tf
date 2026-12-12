@@ -62,3 +62,9 @@ variable "bedrock_price_per_mtok" {
   type        = object({ input = number, output = number })
   default     = { input = 1.0, output = 5.0 }
 }
+
+variable "alert_email" {
+  description = "Address the alerts are emailed to. Set it in infra/terraform.tfvars (git-ignored); empty: alarms change state but nobody is told."
+  type        = string
+  default     = ""
+}

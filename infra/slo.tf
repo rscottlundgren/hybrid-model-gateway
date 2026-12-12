@@ -103,4 +103,7 @@ resource "aws_cloudwatch_composite_alarm" "burn" {
   alarm_name        = "${var.project}-slo-${each.key}-burn"
   alarm_description = each.key == "fast" ? "Fast burn: at this rate the month's error budget is gone in about 2 days. Page-worthy." : "Slow burn: at this rate the month's error budget is gone in about 5 days. Look today."
   alarm_rule        = "ALARM(\"${aws_cloudwatch_metric_alarm.burn["${each.key}_long"].alarm_name}\") AND ALARM(\"${aws_cloudwatch_metric_alarm.burn["${each.key}_short"].alarm_name}\")"
+
+  alarm_actions = [aws_sns_topic.alerts.arn]
+  ok_actions    = [aws_sns_topic.alerts.arn]
 }

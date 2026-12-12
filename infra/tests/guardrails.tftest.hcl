@@ -132,3 +132,29 @@ run "slo_burn_thresholds" {
     error_message = "Long windows must be 1 h (fast) and 6 h (slow)."
   }
 }
+
+run "alerts_reach_the_topic" {
+  command = plan
+
+  variables {
+    alert_email = "alerts@example.com"
+  }
+
+  assert {
+    condition = alltrue([
+      for a in aws_cloudwatch_composite_alarm.burn :
+      length(a.alarm_actions) == 1 && length(a.ok_actions) == 1
+    ])
+    error_message = "Both burn alerts must notify the alerts topic when they fire and when they clear."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.home_down.evaluation_periods == 3 && aws_cloudwatch_metric_alarm.home_down.datapoints_to_alarm == 3
+    error_message = "Home node down needs the breaker opening in 3 minutes out of 3, so one blip doesn't email."
+  }
+
+  assert {
+    condition     = aws_sns_topic_subscription.alerts_email[0].protocol == "email"
+    error_message = "The alert address must be subscribed by email."
+  }
+}
