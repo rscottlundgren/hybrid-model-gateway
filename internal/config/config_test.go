@@ -55,18 +55,18 @@ func TestLoadOllama(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.OllamaURL != "" || cfg.OllamaModel != "qwen2.5-coder:7b" {
-		t.Errorf("defaults: OllamaURL = %q, OllamaModel = %q; want unset and qwen2.5-coder:7b", cfg.OllamaURL, cfg.OllamaModel)
+	if cfg.OllamaURL != "" || cfg.OllamaModel != "qwen3-coder:30b" {
+		t.Errorf("defaults: OllamaURL = %q, OllamaModel = %q; want unset and qwen3-coder:30b", cfg.OllamaURL, cfg.OllamaModel)
 	}
 
 	cfg, err = load(env(map[string]string{
 		"HMG_OLLAMA_URL":   "http://10.8.0.2:11434/",
-		"HMG_OLLAMA_MODEL": "qwen3-coder:30b",
+		"HMG_OLLAMA_MODEL": "qwen2.5-coder:7b",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.OllamaURL != "http://10.8.0.2:11434" || cfg.OllamaModel != "qwen3-coder:30b" {
+	if cfg.OllamaURL != "http://10.8.0.2:11434" || cfg.OllamaModel != "qwen2.5-coder:7b" {
 		t.Errorf("OllamaURL = %q, OllamaModel = %q", cfg.OllamaURL, cfg.OllamaModel)
 	}
 }
