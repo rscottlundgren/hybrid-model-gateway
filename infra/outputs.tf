@@ -47,3 +47,13 @@ output "relay_instance_id" {
   description = "The relay's instance, for SSM sessions and commands."
   value       = aws_instance.relay.id
 }
+
+output "tunnel" {
+  description = "Tunnel addresses and the port the home node dials."
+  value = {
+    relay_ip = local.relay_tunnel_ip
+    home_ip  = local.home_tunnel_ip
+    cidr     = local.tunnel_cidr
+    port     = local.wireguard_port
+  }
+}
