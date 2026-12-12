@@ -85,3 +85,24 @@ resource "aws_iam_role_policy" "relay_read_home_key" {
     }]
   })
 }
+
+# The home node's own metrics (node/home-otel.sh): the collector there
+# writes them as embedded-metric-format log events, which CloudWatch turns
+# into metrics in HybridModelGateway/Home.
+resource "aws_cloudwatch_log_group" "home_metrics" {
+  name              = "/${var.project}/home-metrics"
+  retention_in_days = 7
+}
+
+resource "aws_iam_role_policy" "home_metrics" {
+  name = "write-home-metrics"
+  role = aws_iam_role.home_ssm.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["logs:PutLogEvents", "logs:CreateLogStream", "logs:DescribeLogStreams"]
+      Resource = ["${aws_cloudwatch_log_group.home_metrics.arn}", "${aws_cloudwatch_log_group.home_metrics.arn}:*"]
+    }]
+  })
+}

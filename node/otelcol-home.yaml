@@ -1,0 +1,70 @@
+# OpenTelemetry collector on the home node (ADR-0008): the machine's own
+# health and Ollama's, as CloudWatch metrics in HybridModelGateway/Home.
+# Installed by node/home-otel.sh. One reading a minute; only the metrics
+# declared under awsemf become CloudWatch metrics (each one costs money),
+# the rest are dropped there.
+
+receivers:
+  host_metrics:
+    collection_interval: 60s
+    scrapers:
+      load: {}
+      memory:
+        metrics:
+          system.memory.utilization: { enabled: true }
+      filesystem:
+        include_mount_points: { mount_points: ["/"], match_type: strict }
+        metrics:
+          system.filesystem.utilization: { enabled: true }
+
+  # Is Ollama answering, and how fast? The same endpoint the gateway's
+  # breaker probes, but from the node itself: if this is fine while the
+  # breaker is open, the tunnel is the problem, not Ollama.
+  http_check/ollama:
+    collection_interval: 60s
+    targets:
+      - endpoint: http://localhost:11434/api/version
+        method: GET
+
+processors:
+  memory_limiter:
+    check_interval: 5s
+    limit_mib: 100
+  # httpcheck.status is a sum (1 for the status class that answered), and
+  # awsemf turns sums into deltas, so a steady 1 would read as 0. As a
+  # gauge it is exported as is: 1 while Ollama answers 2xx.
+  transform/status_as_gauge:
+    error_mode: ignore
+    metric_statements:
+      - context: metric
+        statements:
+          - convert_sum_to_gauge() where name == "httpcheck.status"
+
+exporters:
+  awsemf:
+    region: us-east-1
+    namespace: HybridModelGateway/Home
+    log_group_name: /hybrid-model-gateway/home-metrics
+    log_stream_name: hmg-home
+    dimension_rollup_option: NoDimensionRollup
+    metric_declarations:
+      - dimensions: [[state]]
+        label_matchers: [{ label_names: [state], regex: ^used$ }]
+        metric_name_selectors: [^system\.memory\.utilization$]
+      - dimensions: [[mountpoint]]
+        metric_name_selectors: [^system\.filesystem\.utilization$]
+      - dimensions: [[http.status_class]]
+        label_matchers: [{ label_names: [http.status_class], regex: ^2xx$ }]
+        metric_name_selectors: [^httpcheck\.status$]
+      - dimensions: [[]]
+        metric_name_selectors: [^system\.cpu\.load_average\.1m$, ^httpcheck\.duration$]
+
+service:
+  pipelines:
+    metrics:
+      receivers: [host_metrics, http_check/ollama]
+      processors: [memory_limiter, transform/status_as_gauge]
+      exporters: [awsemf]
+  telemetry:
+    logs:
+      level: warn

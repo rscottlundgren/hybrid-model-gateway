@@ -117,6 +117,35 @@ locals {
         query  = "${local.log_source} | ${local.chat} and `hmg.backend` = \"home\" | stats avg(`hmg.ollama.generation_tokens_per_s`) as generation_tok_s by bin(15m)"
       }
     },
+    {
+      type = "metric", x = 0, y = 27, width = 12, height = 6
+      properties = {
+        title  = "Home node, from its own collector: load and memory"
+        region = var.region
+        view   = "timeSeries"
+        period = 60
+        stat   = "Average"
+        metrics = [
+          ["${local.slo_namespace}/Home", "system.cpu.load_average.1m", { label = "load (1 min, 8 cores)" }],
+          ["${local.slo_namespace}/Home", "system.memory.utilization", "state", "used", { label = "memory used (fraction)", yAxis = "right" }],
+        ]
+        yAxis = { left = { min = 0, showUnits = false }, right = { min = 0, max = 1, showUnits = false } }
+      }
+    },
+    {
+      type = "metric", x = 12, y = 27, width = 12, height = 6
+      properties = {
+        title  = "Ollama, checked on the node itself (up = 1; if up while the breaker opens, suspect the tunnel)"
+        region = var.region
+        view   = "timeSeries"
+        period = 60
+        metrics = [
+          ["${local.slo_namespace}/Home", "httpcheck.status", "http.status_class", "2xx", { label = "up", stat = "Minimum" }],
+          ["${local.slo_namespace}/Home", "httpcheck.duration", { label = "response ms", stat = "Average", yAxis = "right" }],
+        ]
+        yAxis = { left = { min = 0, max = 1, showUnits = false }, right = { min = 0, showUnits = false } }
+      }
+    },
   ]
 }
 
