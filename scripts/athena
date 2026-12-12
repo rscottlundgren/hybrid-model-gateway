@@ -1,14 +1,28 @@
 #!/usr/bin/env bash
 # athena "SQL"
+# athena --saved NAME     run a saved query (infra/history-queries.tf)
+# athena --saved          list the saved queries
 #
 # Runs one query over the request history in the project's Athena
 # workgroup (results bucket and 1 GB scan cap come from the workgroup) and
 # prints the result as a table, with the data scanned. Uses the caller's AWS
 # credentials (AWS_PROFILE, AWS_REGION).
 set -euo pipefail
-[[ $# -eq 1 ]] || { echo 'usage: athena "SQL"' >&2; exit 2; }
 aws_() { command aws "$@"; }
-id=$(aws_ athena start-query-execution --work-group hybrid-model-gateway \
+wg=hybrid-model-gateway
+if [[ ${1:-} == --saved ]]; then
+  ids=$(aws_ athena list-named-queries --work-group $wg --query NamedQueryIds --output text)
+  saved=$(aws_ athena batch-get-named-query --named-query-ids $ids --output json)
+  if [[ $# -eq 1 ]]; then
+    jq -r '.NamedQueries | sort_by(.Name)[] | "\(.Name)\t\(.Description)"' <<<"$saved" | column -t -s $'\t'
+    exit 0
+  fi
+  sql=$(jq -r --arg n "$2" '.NamedQueries[] | select(.Name == $n) | .QueryString' <<<"$saved")
+  [[ -n $sql ]] || { echo "no saved query named $2" >&2; exit 1; }
+  set -- "$sql"
+fi
+[[ $# -eq 1 ]] || { echo 'usage: athena "SQL" | athena --saved [NAME]' >&2; exit 2; }
+id=$(aws_ athena start-query-execution --work-group $wg \
   --query-execution-context Database=hybrid_model_gateway \
   --query-string "$1" --query QueryExecutionId --output text)
 while :; do
