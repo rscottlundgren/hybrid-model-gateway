@@ -61,9 +61,9 @@ The repository is private until the course is graded, then public (see
 
 Design discussion, documentation drafts and code in this repository are
 produced with AI assistance (Claude, via Claude Code), as the course's AI
-policy permits with acknowledgement. Commits written with that assistance
-carry a `Co-Authored-By` trailer. I review and own everything that is
-merged.
+policy permits with acknowledgement. This section is that acknowledgement,
+and the course write-up repeats it; individual commits are not marked. I
+review and own everything that is merged.
 
 ## References and inspiration
 
