@@ -8,12 +8,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/openai"
+	"github.com/rscottlundgren/hybrid-model-gateway/internal/wide"
 )
 
 // Ollama answers from the home node's Ollama server through its native
@@ -57,6 +63,7 @@ func (o *Ollama) Chat(ctx context.Context, req *openai.ChatRequest) (*Result, er
 	if out.Error != "" {
 		return nil, fmt.Errorf("ollama: %s", out.Error)
 	}
+	recordTimings(ctx, &out)
 	res := out.result()
 	res.Text = out.Message.Content
 	return res, nil
@@ -91,6 +98,7 @@ func (o *Ollama) ChatStream(ctx context.Context, req *openai.ChatRequest, onText
 			}
 		}
 		if line.Done {
+			recordTimings(ctx, &line)
 			return line.result(), nil
 		}
 	}
@@ -159,6 +167,11 @@ type ollamaResponse struct {
 	PromptEvalCount int           `json:"prompt_eval_count"`
 	EvalCount       int           `json:"eval_count"`
 	Error           string        `json:"error"`
+
+	// Where the time went, in nanoseconds, on the final answer or line.
+	LoadDuration       int64 `json:"load_duration"`
+	PromptEvalDuration int64 `json:"prompt_eval_duration"`
+	EvalDuration       int64 `json:"eval_duration"`
 }
 
 // toOllama maps an OpenAI request onto /api/chat. Ollama takes the
@@ -187,6 +200,34 @@ func toOllama(req *openai.ChatRequest, model string, stream bool) ollamaRequest 
 		out.Options = opts
 	}
 	return out
+}
+
+// recordTimings puts Ollama's own account of the time on the main event and
+// the backend span. They explain a slow answer: a cold start (the model
+// loading into memory), a long prompt, or just a CPU generating tokens.
+func recordTimings(ctx context.Context, r *ollamaResponse) {
+	ms := func(ns int64) float64 { return float64(ns/1000) / 1000 }
+	perSecond := func(n int, ns int64) float64 {
+		if ns <= 0 {
+			return 0
+		}
+		return math.Round(float64(n)/(float64(ns)/1e9)*10) / 10
+	}
+	fields := []struct {
+		key string
+		val float64
+	}{
+		{"hmg.ollama.load_ms", ms(r.LoadDuration)},
+		{"hmg.ollama.prompt_ms", ms(r.PromptEvalDuration)},
+		{"hmg.ollama.generation_ms", ms(r.EvalDuration)},
+		{"hmg.ollama.prompt_tokens_per_s", perSecond(r.PromptEvalCount, r.PromptEvalDuration)},
+		{"hmg.ollama.generation_tokens_per_s", perSecond(r.EvalCount, r.EvalDuration)},
+	}
+	span := trace.SpanFromContext(ctx)
+	for _, f := range fields {
+		wide.Add(ctx, slog.Float64(f.key, f.val))
+		span.SetAttributes(attribute.Float64(f.key, f.val))
+	}
 }
 
 // result maps Ollama's final fields onto a backend-neutral result.

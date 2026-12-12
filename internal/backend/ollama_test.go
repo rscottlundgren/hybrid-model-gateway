@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -110,4 +111,13 @@ func TestOllamaChatNodeDown(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "connection refused") {
 		t.Errorf("err = %v, want connection refused", err)
 	}
+}
+
+// compact puts a multi-line JSON literal on one line, as a stream needs.
+func compact(s string) string {
+	var b bytes.Buffer
+	if err := json.Compact(&b, []byte(s)); err != nil {
+		panic(err)
+	}
+	return b.String()
 }
