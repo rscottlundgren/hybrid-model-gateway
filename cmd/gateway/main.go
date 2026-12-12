@@ -11,11 +11,17 @@ import (
 	"time"
 
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/api"
+	"github.com/rscottlundgren/hybrid-model-gateway/internal/config"
 )
 
 func main() {
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
+
 	srv := &http.Server{
-		Addr:              ":8080",
+		Addr:              cfg.Addr,
 		Handler:           api.NewHandler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		// Keep idle connections open longer than the ALB's 600-second idle
