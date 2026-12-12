@@ -79,3 +79,20 @@ func TestLoadRejectsBadOllamaURL(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadRouteThreshold(t *testing.T) {
+	cfg, err := load(env(nil))
+	if err != nil || cfg.RouteMaxHomePromptTokens != 2000 {
+		t.Errorf("default = %d, err %v; want 2000", cfg.RouteMaxHomePromptTokens, err)
+	}
+	cfg, err = load(env(map[string]string{"HMG_ROUTE_MAX_HOME_PROMPT_TOKENS": "0"}))
+	if err != nil || cfg.RouteMaxHomePromptTokens != 0 {
+		t.Errorf("0 (send everything to Bedrock) = %d, err %v", cfg.RouteMaxHomePromptTokens, err)
+	}
+	for _, v := range []string{"lots", "-1", "1.5"} {
+		if _, err := load(env(map[string]string{"HMG_ROUTE_MAX_HOME_PROMPT_TOKENS": v})); err == nil ||
+			!strings.Contains(err.Error(), "HMG_ROUTE_MAX_HOME_PROMPT_TOKENS") {
+			t.Errorf("%q: err = %v, want one naming the variable", v, err)
+		}
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/logging"
@@ -31,6 +32,11 @@ type Config struct {
 	// tunnel, or the node's WireGuard address in AWS. Empty means the home
 	// model is not configured, and hmg-home answers 503.
 	OllamaURL string
+	// RouteMaxHomePromptTokens is the largest estimated prompt hmg-auto
+	// sends home (HMG_ROUTE_MAX_HOME_PROMPT_TOKENS); longer ones go to
+	// Bedrock. The default leaves room for an answer in the home model's
+	// 4,096-token context window.
+	RouteMaxHomePromptTokens int
 	// OllamaModel is the Ollama model behind hmg-home (HMG_OLLAMA_MODEL).
 	// The default is Qwen3-Coder 30B: a mixture of experts that uses about
 	// 3B parameters per token, so on the home node's CPU it writes about
@@ -53,6 +59,8 @@ func load(getenv func(string) string) (Config, error) {
 		LogLevel:     slog.LevelInfo,
 		BedrockModel: "us.anthropic.claude-haiku-4-5-20251001-v1:0",
 		OllamaModel:  "qwen3-coder:30b",
+
+		RouteMaxHomePromptTokens: 2000,
 	}
 
 	if v := getenv("HMG_ADDR"); v != "" {
@@ -73,6 +81,14 @@ func load(getenv func(string) string) (Config, error) {
 
 	if v := getenv("HMG_OLLAMA_MODEL"); v != "" {
 		cfg.OllamaModel = v
+	}
+
+	if v := getenv("HMG_ROUTE_MAX_HOME_PROMPT_TOKENS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return Config{}, fmt.Errorf("HMG_ROUTE_MAX_HOME_PROMPT_TOKENS=%q: want a whole number of tokens, 0 or more", v)
+		}
+		cfg.RouteMaxHomePromptTokens = n
 	}
 
 	if v := getenv("HMG_LOG_LEVEL"); v != "" {
