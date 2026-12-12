@@ -61,7 +61,9 @@ func (d Deps) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := be.Chat(r.Context(), &req)
+	ctx, span := startBackendSpan(r.Context(), be, &req)
+	res, err := be.Chat(ctx, &req)
+	endBackendSpan(span, res, err)
 	if err != nil {
 		writeBackendError(w, r, be, err)
 		return
@@ -125,10 +127,8 @@ func streamChat(w http.ResponseWriter, r *http.Request, req *openai.ChatRequest,
 
 	// Headers go out with the first event, so the model must be known
 	// before the answer is; backends that know it up front say so.
-	model := ""
-	if m, ok := be.(interface{ ModelID() string }); ok {
-		model = m.ModelID()
-	}
+	model := backendModel(be)
+	ctx, span := startBackendSpan(r.Context(), be, req)
 
 	var stream *openai.Stream
 	start := func() error {
@@ -142,16 +142,18 @@ func streamChat(w http.ResponseWriter, r *http.Request, req *openai.ChatRequest,
 		// How long the client waited for the first word: for a person
 		// watching an editor, this is the latency that matters.
 		wide.Add(r.Context(), slog.Float64("hmg.time_to_first_token_ms", ms(time.Since(began))))
+		span.AddEvent("gen_ai.first_token")
 		stream = openai.StartStream(w)
 		return stream.Send(chunk(openai.ChunkChoice{Delta: openai.Delta{Role: "assistant"}}))
 	}
 
-	res, err := be.ChatStream(r.Context(), req, func(text string) error {
+	res, err := be.ChatStream(ctx, req, func(text string) error {
 		if err := start(); err != nil {
 			return err
 		}
 		return stream.Send(chunk(openai.ChunkChoice{Delta: openai.Delta{Content: text}}))
 	})
+	endBackendSpan(span, res, err)
 	if err != nil {
 		if stream == nil {
 			writeBackendError(w, r, be, err)

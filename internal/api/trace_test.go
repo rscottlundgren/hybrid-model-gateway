@@ -21,16 +21,21 @@ import (
 // them, and returns the finished span and the main event.
 func traced(t *testing.T, h http.Handler, req *http.Request) (sdktrace.ReadOnlySpan, map[string]any) {
 	t.Helper()
+	spans, ev := tracedAll(t, h, req)
+	if len(spans) != 1 {
+		t.Fatalf("got %d spans, want 1", len(spans))
+	}
+	return spans[0], ev
+}
+
+// tracedAll returns every span the request ended, in the order they ended.
+func tracedAll(t *testing.T, h http.Handler, req *http.Request) ([]sdktrace.ReadOnlySpan, map[string]any) {
+	t.Helper()
 	sr := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr))
 	var buf bytes.Buffer
 	LogRequests(logging.New(&buf, slog.LevelInfo), Trace(tp, h)).ServeHTTP(httptest.NewRecorder(), req)
-
-	spans := sr.Ended()
-	if len(spans) != 1 {
-		t.Fatalf("got %d spans, want 1", len(spans))
-	}
-	return spans[0], lastEvent(t, &buf)
+	return sr.Ended(), lastEvent(t, &buf)
 }
 
 func attr(s sdktrace.ReadOnlySpan, k string) attribute.Value {
