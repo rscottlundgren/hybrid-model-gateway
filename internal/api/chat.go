@@ -33,6 +33,11 @@ func (d Deps) chat(w http.ResponseWriter, r *http.Request) {
 		openai.WriteError(w, http.StatusBadRequest, openai.ErrInvalidRequest, err.Error())
 		return
 	}
+	if req.ToolsOffered() {
+		// Answered in text, as tool_choice "auto" allows; noted on the event
+		// so tool-heavy clients show up in the logs.
+		wide.Add(r.Context(), slog.Bool("hmg.request.tools_ignored", true))
+	}
 	requestFields(r.Context(), &req)
 
 	// hmg-auto lets the gateway choose; the other two name a backend. Either

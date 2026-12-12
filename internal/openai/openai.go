@@ -27,9 +27,13 @@ type ChatRequest struct {
 	Stop                Stop           `json:"stop,omitempty"`
 	Stream              bool           `json:"stream,omitempty"`
 	StreamOptions       *StreamOptions `json:"stream_options,omitempty"`
-	// Tools is kept only to say clearly that tool calling is not supported
-	// yet, instead of silently dropping it.
-	Tools json.RawMessage `json:"tools,omitempty"`
+	// Tools and ToolChoice are read only to decide whether the request can
+	// be answered: the gateway calls no tools. Offered tools are ignored
+	// and the model answers in text, which OpenAI's API allows whenever
+	// tool_choice is "auto" (the default) or "none". A request that
+	// requires a tool call is refused.
+	Tools      json.RawMessage `json:"tools,omitempty"`
+	ToolChoice json.RawMessage `json:"tool_choice,omitempty"`
 }
 
 // Message is one turn of the conversation.
@@ -105,10 +109,32 @@ func (r *ChatRequest) Validate() error {
 			return fmt.Errorf("messages[%d].role %q is not supported", i, m.Role)
 		}
 	}
-	if len(r.Tools) > 0 && !bytes.Equal(r.Tools, []byte("null")) {
-		return errors.New("tool calling is not supported yet")
+	if r.ToolsOffered() && r.toolCallRequired() {
+		return errors.New("tool calling is not supported yet: this request requires a tool call (tool_choice)")
 	}
 	return nil
+}
+
+// ToolsOffered reports whether the client sent tool definitions, which the
+// gateway ignores (see Tools).
+func (r *ChatRequest) ToolsOffered() bool {
+	return len(r.Tools) > 0 && !bytes.Equal(r.Tools, []byte("null")) && !bytes.Equal(r.Tools, []byte("[]"))
+}
+
+// toolCallRequired reports whether tool_choice forces a tool call: the
+// string "required", or an object naming a function.
+func (r *ChatRequest) toolCallRequired() bool {
+	var choice any
+	if len(r.ToolChoice) == 0 || json.Unmarshal(r.ToolChoice, &choice) != nil {
+		return false
+	}
+	switch c := choice.(type) {
+	case string:
+		return c == "required"
+	case map[string]any:
+		return true
+	}
+	return false
 }
 
 // MaxOutputTokens returns the requested output limit, preferring the newer

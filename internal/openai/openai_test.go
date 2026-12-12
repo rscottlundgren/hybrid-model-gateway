@@ -55,13 +55,17 @@ func TestValidate(t *testing.T) {
 		body string
 		want string // substring of the error; "" means valid
 	}{
-		"valid":           {`{"model":"m","messages":[{"role":"user","content":"hi"}]}`, ""},
-		"developer role":  {`{"model":"m","messages":[{"role":"developer","content":"x"},{"role":"user","content":"hi"}]}`, ""},
-		"tools: null":     {`{"model":"m","messages":[{"role":"user","content":"hi"}],"tools":null}`, ""},
-		"no model":        {`{"messages":[{"role":"user","content":"hi"}]}`, "model is required"},
-		"no messages":     {`{"model":"m","messages":[]}`, "messages must not be empty"},
-		"tool role":       {`{"model":"m","messages":[{"role":"tool","content":"x"}]}`, `role "tool"`},
-		"tools requested": {`{"model":"m","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function"}]}`, "tool calling"},
+		"valid":          {`{"model":"m","messages":[{"role":"user","content":"hi"}]}`, ""},
+		"developer role": {`{"model":"m","messages":[{"role":"developer","content":"x"},{"role":"user","content":"hi"}]}`, ""},
+		"tools: null":    {`{"model":"m","messages":[{"role":"user","content":"hi"}],"tools":null}`, ""},
+		"no model":       {`{"messages":[{"role":"user","content":"hi"}]}`, "model is required"},
+		"no messages":    {`{"model":"m","messages":[]}`, "messages must not be empty"},
+		"tool role":      {`{"model":"m","messages":[{"role":"tool","content":"x"}]}`, `role "tool"`},
+		"tools offered":  {`{"model":"m","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function"}]}`, ""},
+		"tools, auto":    {`{"model":"m","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function"}],"tool_choice":"auto"}`, ""},
+		"tools, none":    {`{"model":"m","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function"}],"tool_choice":"none"}`, ""},
+		"tool required":  {`{"model":"m","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function"}],"tool_choice":"required"}`, "tool calling"},
+		"tool named":     {`{"model":"m","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function"}],"tool_choice":{"type":"function","function":{"name":"f"}}}`, "tool calling"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

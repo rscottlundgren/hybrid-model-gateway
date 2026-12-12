@@ -200,3 +200,10 @@ func TestBackendFailureStatusAndEvent(t *testing.T) {
 		})
 	}
 }
+
+func TestOfferedToolsAreIgnoredAndNoted(t *testing.T) {
+	fake := &providerFake{fakeStreamer{res: &backend.Result{Text: "ok", FinishReason: "stop"}}}
+	ev := postLogged(t, Deps{Bedrock: fake},
+		`{"model":"hmg-bedrock","tools":[{"type":"function","function":{"name":"read_file"}}],"messages":[{"role":"user","content":"hi"}]}`)
+	checkFields(t, ev, map[string]any{"http.response.status_code": float64(200), "hmg.request.tools_ignored": true})
+}

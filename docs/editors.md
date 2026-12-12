@@ -14,9 +14,13 @@ editor's keychain, never in a settings file in git.
 **What works:** chat, inline edits, and Aider's edit loop.
 **What doesn't, yet:**
 
-- **Tool calling.** Requests with `tools` get a 400 saying so. Declare tools
-  off for these models (Zed and Continue settings below), or an editor's
-  agent mode will fail.
+- **Tool calling.** The gateway calls no tools. Tools a client offers are
+  ignored and the model answers in text, which is what OpenAI's API allows
+  when `tool_choice` is `auto` (the default). So agent panels work for
+  questions and explanations, but can't read or edit files through tools.
+  A request that *requires* a tool call (`tool_choice: "required"` or a
+  named function) gets a 400. Zed 1.31's agent panel sends tools even when
+  the model's settings say it has none.
 - **Autocomplete / edit prediction.** It needs `/v1/completions`
   (fill-in-the-middle), which the gateway doesn't serve (ADR-0005, Outcome).
 - **Heavy Bedrock use.** The AWS account allows 10 Bedrock requests a
