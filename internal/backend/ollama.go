@@ -1,0 +1,154 @@
+package backend
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/rscottlundgren/hybrid-model-gateway/internal/openai"
+)
+
+// Ollama answers from the home node's Ollama server through its native
+// /api/chat endpoint. The native API is used instead of Ollama's
+// OpenAI-compatible one because only it reports how the time was spent
+// (loading the model, reading the prompt, writing the answer).
+type Ollama struct {
+	base   string // e.g. http://localhost:11434, no trailing slash
+	model  string
+	client *http.Client
+}
+
+// NewOllama returns a backend for the Ollama server at baseURL.
+//
+// The client connects with a short timeout, so a node that is off fails
+// fast, but sets no overall timeout: a long answer from a CPU-only model
+// can take minutes, and the request's context already ends it when the
+// client gives up.
+func NewOllama(baseURL, model string) *Ollama {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DialContext = (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	return &Ollama{base: strings.TrimRight(baseURL, "/"), model: model, client: &http.Client{Transport: tr}}
+}
+
+func (o *Ollama) Name() string     { return "home" }
+func (o *Ollama) ModelID() string  { return o.model }
+func (o *Ollama) Provider() string { return "ollama" }
+
+// Chat returns one complete answer.
+func (o *Ollama) Chat(ctx context.Context, req *openai.ChatRequest) (*Result, error) {
+	resp, err := o.post(ctx, req, false)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	var out ollamaResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, fmt.Errorf("ollama: reading the answer: %w", err)
+	}
+	if out.Error != "" {
+		return nil, fmt.Errorf("ollama: %s", out.Error)
+	}
+	res := out.result()
+	res.Text = out.Message.Content
+	return res, nil
+}
+
+// post sends the request to /api/chat and returns the response if Ollama
+// accepted it. A refusal (unknown model, bad options) becomes an error with
+// Ollama's own message.
+func (o *Ollama) post(ctx context.Context, req *openai.ChatRequest, stream bool) (*http.Response, error) {
+	body, err := json.Marshal(toOllama(req, o.model, stream))
+	if err != nil {
+		return nil, err
+	}
+	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, o.base+"/api/chat", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	hreq.Header.Set("Content-Type", "application/json")
+
+	resp, err := o.client.Do(hreq)
+	if err != nil {
+		return nil, fmt.Errorf("ollama: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		defer resp.Body.Close()
+		var e struct {
+			Error string `json:"error"`
+		}
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if json.Unmarshal(b, &e) != nil || e.Error == "" {
+			e.Error = strings.TrimSpace(string(b))
+		}
+		return nil, fmt.Errorf("ollama: %s: %s", resp.Status, e.Error)
+	}
+	return resp, nil
+}
+
+// ollamaRequest is the body of POST /api/chat.
+type ollamaRequest struct {
+	Model    string          `json:"model"`
+	Messages []ollamaMessage `json:"messages"`
+	Stream   bool            `json:"stream"`
+	Options  map[string]any  `json:"options,omitempty"`
+}
+
+type ollamaMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+// ollamaResponse is the answer, or with streaming, one line of it.
+type ollamaResponse struct {
+	Model           string        `json:"model"`
+	Message         ollamaMessage `json:"message"`
+	Done            bool          `json:"done"`
+	DoneReason      string        `json:"done_reason"`
+	PromptEvalCount int           `json:"prompt_eval_count"`
+	EvalCount       int           `json:"eval_count"`
+	Error           string        `json:"error"`
+}
+
+// toOllama maps an OpenAI request onto /api/chat. Ollama takes the
+// conversation as it is; only "developer" needs renaming, and the sampling
+// parameters move into options (max_tokens is num_predict).
+func toOllama(req *openai.ChatRequest, model string, stream bool) ollamaRequest {
+	out := ollamaRequest{Model: model, Stream: stream}
+	for _, m := range req.Messages {
+		role := m.Role
+		if role == "developer" {
+			role = "system"
+		}
+		out.Messages = append(out.Messages, ollamaMessage{Role: role, Content: string(m.Content)})
+	}
+	opts := map[string]any{}
+	if n := req.MaxOutputTokens(); n != nil {
+		opts["num_predict"] = *n
+	}
+	if req.Temperature != nil {
+		opts["temperature"] = *req.Temperature
+	}
+	if len(req.Stop) > 0 {
+		opts["stop"] = []string(req.Stop)
+	}
+	if len(opts) > 0 {
+		out.Options = opts
+	}
+	return out
+}
+
+// result maps Ollama's final fields onto a backend-neutral result.
+func (r *ollamaResponse) result() *Result {
+	reason := "stop"
+	if r.DoneReason == "length" {
+		reason = "length"
+	}
+	return &Result{Model: r.Model, FinishReason: reason, InputTokens: r.PromptEvalCount, OutputTokens: r.EvalCount}
+}
