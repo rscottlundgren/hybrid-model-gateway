@@ -35,6 +35,14 @@ func main() {
 			"event.name", "config.load", "error.message", err.Error())
 	}
 
+	// The home model is optional: without HMG_OLLAMA_URL, hmg-home answers
+	// 503 and everything else works. (A nil *Ollama in the interface would
+	// not be nil, hence the explicit variable.)
+	var home backend.Backend
+	if cfg.OllamaURL != "" {
+		home = backend.NewOllama(cfg.OllamaURL, cfg.OllamaModel)
+	}
+
 	tp, exporter, err := telemetry.Setup(context.Background())
 	if err != nil {
 		logging.Fatal(slog.Default(), "cannot set up tracing",
@@ -46,7 +54,7 @@ func main() {
 		Addr: cfg.Addr,
 		// LogRequests is outermost so its main event covers everything;
 		// Trace inside it puts the span's IDs on that event.
-		Handler:           api.LogRequests(slog.Default(), api.Trace(tp, api.NewHandler(api.Deps{Bedrock: bedrock}))),
+		Handler:           api.LogRequests(slog.Default(), api.Trace(tp, api.NewHandler(api.Deps{Bedrock: bedrock, Home: home}))),
 		ReadHeaderTimeout: 10 * time.Second,
 		// Keep idle connections open longer than the ALB's 600-second idle
 		// timeout, so the ALB, not the gateway, closes them (ADR-0002).

@@ -13,6 +13,8 @@ import (
 // gateway can start with only some of them configured.
 type Deps struct {
 	Bedrock backend.Backend
+	// Home is the home node's model (Ollama), behind hmg-home.
+	Home backend.Backend
 }
 
 // NewHandler returns the gateway's routes.

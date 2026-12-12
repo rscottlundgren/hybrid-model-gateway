@@ -38,8 +38,7 @@ func (d Deps) chat(w http.ResponseWriter, r *http.Request) {
 	case "hmg-bedrock":
 		be = d.Bedrock
 	case "hmg-home":
-		openai.WriteError(w, http.StatusNotImplemented, openai.ErrNotImplemented, "the home model is not connected yet")
-		return
+		be = d.Home
 	default:
 		openai.WriteError(w, http.StatusNotFound, openai.ErrInvalidRequest,
 			"model "+req.Model+" does not exist; GET /v1/models lists the models")

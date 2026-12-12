@@ -101,7 +101,7 @@ func TestChatErrors(t *testing.T) {
 		{"bad JSON", Deps{Bedrock: ok}, `not json`, 400, "invalid JSON body"},
 		{"invalid request", Deps{Bedrock: ok}, `{"model":"hmg-bedrock","messages":[]}`, 400, "messages must not be empty"},
 		{"backend cannot stream", Deps{Bedrock: ok}, `{"model":"hmg-bedrock","stream":true,` + user + `}`, 400, "does not support streaming"},
-		{"home not yet", Deps{Bedrock: ok}, `{"model":"hmg-home",` + user + `}`, 501, "home model"},
+		{"home not configured", Deps{Bedrock: ok}, `{"model":"hmg-home",` + user + `}`, 503, "hmg-home is not configured"},
 		{"unknown model", Deps{Bedrock: ok}, `{"model":"gpt-4",` + user + `}`, 404, "does not exist"},
 		{"backend missing", Deps{}, `{"model":"hmg-bedrock",` + user + `}`, 503, "not configured"},
 		{"bad conversation", Deps{Bedrock: &fakeBackend{err: fmt.Errorf("%w: first message", backend.ErrBadConversation)}},
@@ -128,5 +128,18 @@ func TestChatErrors(t *testing.T) {
 				t.Errorf("AWS details leaked to the client: %q", e.Error.Message)
 			}
 		})
+	}
+}
+
+// Each gateway model reaches its own backend.
+func TestChatPicksTheBackendByModel(t *testing.T) {
+	bedrock := &fakeBackend{res: &backend.Result{Text: "from bedrock"}}
+	home := &fakeBackend{res: &backend.Result{Text: "from home"}}
+	d := Deps{Bedrock: bedrock, Home: home}
+	for model, want := range map[string]string{"hmg-bedrock": "from bedrock", "hmg-home": "from home"} {
+		rec := post(t, d, `{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s: status %d, body %s; want %q", model, rec.Code, rec.Body, want)
+		}
 	}
 }
