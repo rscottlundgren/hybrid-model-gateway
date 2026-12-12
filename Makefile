@@ -2,7 +2,7 @@
 
 BIN := bin/gateway
 
-.PHONY: help run run-pretty test vet ci build clean infra-check infra-bootstrap infra-init infra-plan infra-apply
+.PHONY: help run run-pretty test vet ci build image clean infra-check infra-bootstrap infra-init infra-plan infra-apply
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
@@ -25,6 +25,9 @@ ci: vet ## What CI runs: formatting, vet, and every test with the race detector 
 
 build: ## Build the binary into bin/ (ignored by git)
 	go build -o $(BIN) ./cmd/gateway
+
+image: ## Build the container image locally (linux/arm64), as CI and ECR get it
+	docker buildx build --platform linux/arm64 --provenance=false -t hybrid-model-gateway:dev --load .
 
 clean: ## Remove bin/
 	rm -rf bin

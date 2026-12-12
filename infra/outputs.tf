@@ -57,3 +57,9 @@ output "tunnel" {
     port     = local.wireguard_port
   }
 }
+
+output "ecr_repository_url" {
+  description = "Where scripts/push-image pushes the gateway's image. Contains the account ID, so it is kept out of plan output."
+  value       = aws_ecr_repository.gateway.repository_url
+  sensitive   = true
+}
