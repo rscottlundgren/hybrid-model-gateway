@@ -127,6 +127,8 @@ Deploying, with AWS credentials for the project's account:
 
 ## Decisions
 
+Editor setup (Zed, Continue, Aider) is in [`docs/editors.md`](docs/editors.md).
+
 Architecture decisions are recorded in [`docs/adr/`](docs/adr/). They say
 what was chosen, what was rejected, and what it costs.
 
