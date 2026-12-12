@@ -44,3 +44,15 @@ variable "dns_parent_profile" {
   type        = string
   default     = "studio-elif-admin"
 }
+
+variable "image_tag" {
+  description = "Gateway image tag to run (a commit, from scripts/push-image). Empty: the most recently pushed image."
+  type        = string
+  default     = ""
+}
+
+variable "bedrock_model" {
+  description = "Bedrock inference profile behind hmg-bedrock; the task role may invoke only this model."
+  type        = string
+  default     = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+}

@@ -63,3 +63,18 @@ output "ecr_repository_url" {
   value       = aws_ecr_repository.gateway.repository_url
   sensitive   = true
 }
+
+output "api_url" {
+  description = "The gateway's public endpoint."
+  value       = "https://${local.api_domain}"
+}
+
+output "image_tag" {
+  description = "The image the gateway service runs."
+  value       = local.image_tag
+}
+
+output "edge_token_secret" {
+  description = "Secrets Manager secret holding the API token (scripts read it from there)."
+  value       = aws_secretsmanager_secret.edge_token.name
+}
