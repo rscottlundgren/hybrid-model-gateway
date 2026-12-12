@@ -1,13 +1,53 @@
 // Package api holds the gateway's HTTP routes.
 package api
 
-import "net/http"
+import (
+	"encoding/json"
+	"net/http"
+	"time"
+)
 
 // NewHandler returns the gateway's routes.
 func NewHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz)
+	mux.HandleFunc("GET /v1/models", listModels)
 	return mux
+}
+
+// model is one entry in an OpenAI-compatible model list.
+type model struct {
+	ID      string `json:"id"`
+	Object  string `json:"object"`
+	Created int64  `json:"created"`
+	OwnedBy string `json:"owned_by"`
+}
+
+// modelList is the body of GET /v1/models.
+type modelList struct {
+	Object string  `json:"object"`
+	Data   []model `json:"data"`
+}
+
+// listedSince is the "created" time reported for every model: when the
+// gateway started listing it, not when the underlying model was released.
+var listedSince = time.Date(2026, time.December, 11, 0, 0, 0, 0, time.UTC).Unix()
+
+// models is static for now. The IDs are the gateway's own names; which
+// model actually answers behind each one is configuration.
+var models = modelList{
+	Object: "list",
+	Data: []model{
+		{ID: "hmg-home", Object: "model", Created: listedSince, OwnedBy: "home"},
+		{ID: "hmg-bedrock", Object: "model", Created: listedSince, OwnedBy: "aws-bedrock"},
+	},
+}
+
+// listModels answers GET /v1/models, which clients such as Zed, Continue
+// and Aider call to fill their model pickers.
+func listModels(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(models)
 }
 
 // healthz answers the load balancer's health check. It says only that the
