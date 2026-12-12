@@ -26,8 +26,17 @@ type converser interface {
 // so changing models is configuration, not code.
 type Bedrock struct {
 	client  converser
+	stream  func(context.Context, *bedrockruntime.ConverseStreamInput) (eventSource, error)
 	modelID string
 	region  string
+}
+
+// eventSource is what the backend reads a streamed answer from. Bedrock's
+// ConverseStreamEventStream satisfies it; tests use a fake.
+type eventSource interface {
+	Events() <-chan types.ConverseStreamOutput
+	Close() error
+	Err() error
 }
 
 // DefaultRegion is used when neither AWS_REGION nor the AWS profile names a
@@ -44,7 +53,19 @@ func NewBedrock(ctx context.Context, modelID string) (*Bedrock, error) {
 	if cfg.Region == "" {
 		cfg.Region = DefaultRegion
 	}
-	return &Bedrock{client: bedrockruntime.NewFromConfig(cfg), modelID: modelID, region: cfg.Region}, nil
+	client := bedrockruntime.NewFromConfig(cfg)
+	return &Bedrock{
+		client: client,
+		stream: func(ctx context.Context, in *bedrockruntime.ConverseStreamInput) (eventSource, error) {
+			out, err := client.ConverseStream(ctx, in)
+			if err != nil {
+				return nil, err
+			}
+			return out.GetStream(), nil
+		},
+		modelID: modelID,
+		region:  cfg.Region,
+	}, nil
 }
 
 // Region is the AWS region the backend calls.
@@ -64,6 +85,68 @@ func (b *Bedrock) Chat(ctx context.Context, req *openai.ChatRequest) (*Result, e
 	res := fromConverse(out)
 	res.Model = b.modelID
 	return res, nil
+}
+
+// ChatStream asks Bedrock for a streamed answer (ConverseStream) and passes
+// each piece of text to onText as it arrives.
+func (b *Bedrock) ChatStream(ctx context.Context, req *openai.ChatRequest, onText func(string) error) (*Result, error) {
+	in, err := toConverse(req, b.modelID)
+	if err != nil {
+		return nil, err
+	}
+	es, err := b.stream(ctx, &bedrockruntime.ConverseStreamInput{
+		ModelId:         in.ModelId,
+		Messages:        in.Messages,
+		System:          in.System,
+		InferenceConfig: in.InferenceConfig,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("bedrock converse stream: %w", err)
+	}
+	defer es.Close()
+
+	res, err := consume(ctx, es, onText)
+	if err != nil {
+		return nil, err
+	}
+	res.Model = b.modelID
+	return res, nil
+}
+
+// consume reads a Converse event stream to the end: text deltas go to
+// onText, the stop event gives the finish reason, and the metadata event at
+// the very end gives token usage.
+func consume(ctx context.Context, es eventSource, onText func(string) error) (*Result, error) {
+	res := &Result{FinishReason: "stop"}
+	events := es.Events()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case ev, ok := <-events:
+			if !ok {
+				if err := es.Err(); err != nil {
+					return nil, fmt.Errorf("bedrock stream: %w", err)
+				}
+				return res, nil
+			}
+			switch e := ev.(type) {
+			case *types.ConverseStreamOutputMemberContentBlockDelta:
+				if t, ok := e.Value.Delta.(*types.ContentBlockDeltaMemberText); ok && t.Value != "" {
+					if err := onText(t.Value); err != nil {
+						return nil, err
+					}
+				}
+			case *types.ConverseStreamOutputMemberMessageStop:
+				res.FinishReason = finishReason(e.Value.StopReason)
+			case *types.ConverseStreamOutputMemberMetadata:
+				if u := e.Value.Usage; u != nil {
+					res.InputTokens = int(aws.ToInt32(u.InputTokens))
+					res.OutputTokens = int(aws.ToInt32(u.OutputTokens))
+				}
+			}
+		}
+	}
 }
 
 // ErrBadConversation means the messages cannot be sent to Bedrock as given.
