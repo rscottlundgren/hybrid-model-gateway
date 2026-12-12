@@ -9,7 +9,7 @@ import (
 )
 
 func TestHealthz(t *testing.T) {
-	srv := httptest.NewServer(NewHandler())
+	srv := httptest.NewServer(NewHandler(Deps{}))
 	defer srv.Close()
 
 	t.Run("GET answers ok", func(t *testing.T) {
@@ -42,7 +42,7 @@ func TestHealthz(t *testing.T) {
 }
 
 func TestListModels(t *testing.T) {
-	srv := httptest.NewServer(NewHandler())
+	srv := httptest.NewServer(NewHandler(Deps{}))
 	defer srv.Close()
 
 	resp, err := http.Get(srv.URL + "/v1/models")

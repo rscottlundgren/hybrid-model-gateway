@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/api"
+	"github.com/rscottlundgren/hybrid-model-gateway/internal/backend"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/config"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/logging"
 )
@@ -25,9 +26,15 @@ func main() {
 	}
 	slog.SetDefault(logging.New(os.Stdout, cfg.LogLevel))
 
+	bedrock, err := backend.NewBedrock(context.Background(), cfg.BedrockModel)
+	if err != nil {
+		logging.Fatal(slog.Default(), "cannot set up Bedrock",
+			"event.name", "config.load", "error.message", err.Error())
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           api.LogRequests(slog.Default(), api.NewHandler()),
+		Handler:           api.LogRequests(slog.Default(), api.NewHandler(api.Deps{Bedrock: bedrock})),
 		ReadHeaderTimeout: 10 * time.Second,
 		// Keep idle connections open longer than the ALB's 600-second idle
 		// timeout, so the ALB, not the gateway, closes them (ADR-0002).
@@ -40,7 +47,8 @@ func main() {
 	defer stop()
 
 	go func() {
-		slog.Info("listening", "event.name", "process.start", "server.address", srv.Addr)
+		slog.Info("listening", "event.name", "process.start", "server.address", srv.Addr,
+			"hmg.bedrock.model", cfg.BedrockModel)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logging.Fatal(slog.Default(), "server failed",
 				"event.name", "process.start", "error.message", err.Error())

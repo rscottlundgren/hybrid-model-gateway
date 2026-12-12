@@ -5,13 +5,22 @@ import (
 	"encoding/json"
 	"net/http"
 	"time"
+
+	"github.com/rscottlundgren/hybrid-model-gateway/internal/backend"
 )
 
+// Deps are the backends the routes call. A nil backend answers 503, so the
+// gateway can start with only some of them configured.
+type Deps struct {
+	Bedrock backend.Backend
+}
+
 // NewHandler returns the gateway's routes.
-func NewHandler() http.Handler {
+func NewHandler(d Deps) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.HandleFunc("GET /v1/models", listModels)
+	mux.HandleFunc("POST /v1/chat/completions", d.chat)
 	return mux
 }
 

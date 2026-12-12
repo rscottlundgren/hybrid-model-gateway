@@ -45,7 +45,7 @@ func get(t *testing.T, url string) {
 }
 
 func TestLogRequestsMainEvent(t *testing.T) {
-	srv, buf := serve(t, NewHandler())
+	srv, buf := serve(t, NewHandler(Deps{}))
 	start := time.Now().UTC().Truncate(time.Millisecond)
 	get(t, srv.URL+"/v1/models")
 
@@ -94,7 +94,7 @@ func TestLogRequestsServerErrorIsAnError(t *testing.T) {
 }
 
 func TestLogRequestsClientErrorIsNotAnError(t *testing.T) {
-	srv, buf := serve(t, NewHandler())
+	srv, buf := serve(t, NewHandler(Deps{}))
 	get(t, srv.URL+"/nope")
 
 	ev := lastEvent(t, buf)

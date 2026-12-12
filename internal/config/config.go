@@ -20,6 +20,10 @@ type Config struct {
 	// LogLevel is the minimum level written to the log (HMG_LOG_LEVEL):
 	// trace, debug, info, warn, error or fatal.
 	LogLevel slog.Level
+	// BedrockModel is the Bedrock model or inference profile behind
+	// hmg-bedrock (HMG_BEDROCK_MODEL). The default is Claude Haiku 4.5,
+	// the newest Claude model the project's AWS account can call.
+	BedrockModel string
 }
 
 // Load reads the configuration from the environment. It returns an error
@@ -33,12 +37,17 @@ func Load() (Config, error) {
 // own environment without touching the process's.
 func load(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		Addr:     ":8080",
-		LogLevel: slog.LevelInfo,
+		Addr:         ":8080",
+		LogLevel:     slog.LevelInfo,
+		BedrockModel: "us.anthropic.claude-haiku-4-5-20251001-v1:0",
 	}
 
 	if v := getenv("HMG_ADDR"); v != "" {
 		cfg.Addr = v
+	}
+
+	if v := getenv("HMG_BEDROCK_MODEL"); v != "" {
+		cfg.BedrockModel = v
 	}
 
 	if v := getenv("HMG_LOG_LEVEL"); v != "" {
