@@ -37,3 +37,13 @@ output "certificate_status" {
   description = "ACM's status for the subdomain's certificate."
   value       = aws_acm_certificate.main.status
 }
+
+output "relay_public_ip" {
+  description = "The Elastic IP the home node dials (WireGuard, UDP 51820)."
+  value       = aws_eip.relay.public_ip
+}
+
+output "relay_instance_id" {
+  description = "The relay's instance, for SSM sessions and commands."
+  value       = aws_instance.relay.id
+}
