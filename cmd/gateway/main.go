@@ -4,21 +4,26 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/api"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/config"
+	"github.com/rscottlundgren/hybrid-model-gateway/internal/logging"
 )
 
 func main() {
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatalf("config: %v", err)
+		// The configured level is unknown, so log at the default.
+		logging.Fatal(logging.New(os.Stdout, slog.LevelInfo), "invalid configuration",
+			"event.name", "config.load", "error.type", "config", "error.message", err.Error())
 	}
+	slog.SetDefault(logging.New(os.Stdout, cfg.LogLevel))
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
@@ -35,20 +40,21 @@ func main() {
 	defer stop()
 
 	go func() {
-		log.Printf("listening on %s", srv.Addr)
+		slog.Info("listening", "event.name", "process.start", "server.address", srv.Addr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("server: %v", err)
+			logging.Fatal(slog.Default(), "server failed",
+				"event.name", "process.start", "error.message", err.Error())
 		}
 	}()
 
 	<-ctx.Done()
-	log.Print("shutting down")
+	slog.Info("shutting down", "event.name", "process.shutdown")
 
 	// ECS sends SIGTERM and waits 30 seconds before SIGKILL; finish what we
 	// can inside that window.
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		log.Printf("shutdown: %v", err)
+		slog.Error("shutdown incomplete", "event.name", "process.shutdown", "error.message", err.Error())
 	}
 }

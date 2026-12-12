@@ -9,7 +9,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"strings"
+
+	"github.com/rscottlundgren/hybrid-model-gateway/internal/logging"
 )
 
 // Config is the gateway's runtime configuration.
@@ -17,7 +18,7 @@ type Config struct {
 	// Addr is the address the HTTP server listens on (HMG_ADDR).
 	Addr string
 	// LogLevel is the minimum level written to the log (HMG_LOG_LEVEL):
-	// debug, info, warn or error.
+	// trace, debug, info, warn, error or fatal.
 	LogLevel slog.Level
 }
 
@@ -41,9 +42,9 @@ func load(getenv func(string) string) (Config, error) {
 	}
 
 	if v := getenv("HMG_LOG_LEVEL"); v != "" {
-		var lvl slog.Level
-		if err := lvl.UnmarshalText([]byte(strings.ToLower(v))); err != nil {
-			return Config{}, fmt.Errorf("HMG_LOG_LEVEL=%q: want debug, info, warn or error", v)
+		lvl, err := logging.ParseLevel(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("HMG_LOG_LEVEL=%q: want trace, debug, info, warn, error or fatal", v)
 		}
 		cfg.LogLevel = lvl
 	}
