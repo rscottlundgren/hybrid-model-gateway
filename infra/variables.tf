@@ -14,3 +14,15 @@ variable "project" {
     error_message = "project must be 3-31 lowercase letters, digits or hyphens, starting with a letter."
   }
 }
+
+variable "vpc_cidr" {
+  description = "The VPC's address range. Must not overlap the home network (10.0.0.0/24) or the WireGuard tunnel."
+  type        = string
+  default     = "10.20.0.0/16"
+
+  validation {
+    # A /16 or smaller that isn't in 10.0.x.x can't overlap 10.0.0.0/24.
+    condition     = can(cidrhost(var.vpc_cidr, 0)) && tonumber(split("/", var.vpc_cidr)[1]) >= 16 && !startswith(var.vpc_cidr, "10.0.")
+    error_message = "vpc_cidr must be a valid /16 or smaller outside 10.0.x.x, so it can't overlap the home network 10.0.0.0/24."
+  }
+}
