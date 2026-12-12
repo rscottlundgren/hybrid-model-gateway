@@ -45,6 +45,11 @@ type Config struct {
 	HomeBreakerThreshold int
 	HomeBreakerCoolDown  time.Duration
 	HomeProbeInterval    time.Duration
+	// HomeFirstTokenTimeout is how long a streamed home answer may take to
+	// start (HMG_HOME_FIRST_TOKEN_TIMEOUT) before it counts as failed. A
+	// prompt near the routing limit takes about a minute just to read on
+	// the home CPU, hence the generous default.
+	HomeFirstTokenTimeout time.Duration
 	// OllamaModel is the Ollama model behind hmg-home (HMG_OLLAMA_MODEL).
 	// The default is Qwen3-Coder 30B: a mixture of experts that uses about
 	// 3B parameters per token, so on the home node's CPU it writes about
@@ -73,6 +78,8 @@ func load(getenv func(string) string) (Config, error) {
 		HomeBreakerThreshold: 3,
 		HomeBreakerCoolDown:  15 * time.Second,
 		HomeProbeInterval:    5 * time.Second,
+
+		HomeFirstTokenTimeout: 90 * time.Second,
 	}
 
 	if v := getenv("HMG_ADDR"); v != "" {
@@ -117,6 +124,7 @@ func load(getenv func(string) string) (Config, error) {
 	}{
 		{"HMG_HOME_BREAKER_COOLDOWN", &cfg.HomeBreakerCoolDown},
 		{"HMG_HOME_PROBE_INTERVAL", &cfg.HomeProbeInterval},
+		{"HMG_HOME_FIRST_TOKEN_TIMEOUT", &cfg.HomeFirstTokenTimeout},
 	} {
 		if v := getenv(d.name); v != "" {
 			dur, err := time.ParseDuration(v)

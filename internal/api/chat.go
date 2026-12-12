@@ -74,20 +74,33 @@ func (d Deps) chat(w http.ResponseWriter, r *http.Request) {
 	backendFields(r.Context(), be)
 	w.Header().Set("X-HMG-Route", reason)
 
+	// If hmg-auto sent this home and home fails before the client has seen
+	// any text, Bedrock gets one try (ADR-0004).
+	var fallback backend.Backend
+	if req.Model == "hmg-auto" && be == d.Home && d.Bedrock != nil {
+		fallback = d.Bedrock
+	}
+
 	if req.Stream {
 		st, ok := be.(backend.Streamer)
 		if !ok {
 			openai.WriteError(w, http.StatusBadRequest, openai.ErrInvalidRequest, req.Model+" does not support streaming")
 			return
 		}
-		d.streamChat(w, r, &req, st)
+		var fb backend.Streamer
+		if f, ok := fallback.(backend.Streamer); ok {
+			fb = f
+		}
+		d.streamChat(w, r, &req, st, fb)
 		return
 	}
 
-	ctx, span := startBackendSpan(r.Context(), be, &req)
-	res, err := be.Chat(ctx, &req)
-	endBackendSpan(span, res, err)
-	d.homeOutcome(r, be, err)
+	res, err := d.chatOnce(r, be, &req)
+	if err != nil && fallback != nil && retriable(r, err) {
+		markRetry(w, r, fallback, err)
+		be = fallback
+		res, err = d.chatOnce(r, be, &req)
+	}
 	if err != nil {
 		writeBackendError(w, r, be, err)
 		return
@@ -141,7 +154,7 @@ func logBackendError(r *http.Request, be backend.Backend, err error) {
 // when the first piece of text arrives, so a failure before that (a bad
 // conversation, access denied, throttling) still gets a proper HTTP status.
 // After the stream starts, a failure becomes an error event.
-func (d Deps) streamChat(w http.ResponseWriter, r *http.Request, req *openai.ChatRequest, be backend.Streamer) {
+func (d Deps) streamChat(w http.ResponseWriter, r *http.Request, req *openai.ChatRequest, be, fallback backend.Streamer) {
 	began := time.Now()
 	id, created := "chatcmpl-"+randomID(), began.Unix()
 	chunk := func(c openai.ChunkChoice) openai.ChatChunk {
@@ -149,36 +162,53 @@ func (d Deps) streamChat(w http.ResponseWriter, r *http.Request, req *openai.Cha
 			Model: req.Model, Choices: []openai.ChunkChoice{c}}
 	}
 
-	// Headers go out with the first event, so the model must be known
-	// before the answer is; backends that know it up front say so.
-	model := backendModel(be)
-	ctx, span := startBackendSpan(r.Context(), be, req)
-
 	var stream *openai.Stream
-	start := func() error {
-		if stream != nil {
-			return nil
+	var res *backend.Result
+	var err error
+	for {
+		// Headers go out with the first event, so the model must be known
+		// before the answer is; backends that know it up front say so.
+		model := backendModel(be)
+		ctx, span := startBackendSpan(r.Context(), be, req)
+		ctx, firstText, done := d.firstTokenLimit(ctx, be)
+
+		start := func() error {
+			if stream != nil {
+				return nil
+			}
+			firstText()
+			w.Header().Set("X-HMG-Backend", be.Name())
+			if model != "" {
+				w.Header().Set("X-HMG-Backend-Model", model)
+			}
+			// How long the client waited for the first word: for a person
+			// watching an editor, this is the latency that matters.
+			wide.Add(r.Context(), slog.Float64("hmg.time_to_first_token_ms", ms(time.Since(began))))
+			span.AddEvent("gen_ai.first_token")
+			stream = openai.StartStream(w)
+			return stream.Send(chunk(openai.ChunkChoice{Delta: openai.Delta{Role: "assistant"}}))
 		}
-		w.Header().Set("X-HMG-Backend", be.Name())
-		if model != "" {
-			w.Header().Set("X-HMG-Backend-Model", model)
+
+		res, err = be.ChatStream(ctx, req, func(text string) error {
+			if err := start(); err != nil {
+				return err
+			}
+			return stream.Send(chunk(openai.ChunkChoice{Delta: openai.Delta{Content: text}}))
+		})
+		err = done(err)
+		endBackendSpan(span, res, err)
+		d.homeOutcome(r, be, err)
+
+		// Nothing has reached the client yet, so the fallback can still
+		// answer as if it had been asked first.
+		if err != nil && stream == nil && fallback != nil && retriable(r, err) {
+			markRetry(w, r, fallback, err)
+			be, fallback = fallback, nil
+			continue
 		}
-		// How long the client waited for the first word: for a person
-		// watching an editor, this is the latency that matters.
-		wide.Add(r.Context(), slog.Float64("hmg.time_to_first_token_ms", ms(time.Since(began))))
-		span.AddEvent("gen_ai.first_token")
-		stream = openai.StartStream(w)
-		return stream.Send(chunk(openai.ChunkChoice{Delta: openai.Delta{Role: "assistant"}}))
+		break
 	}
 
-	res, err := be.ChatStream(ctx, req, func(text string) error {
-		if err := start(); err != nil {
-			return err
-		}
-		return stream.Send(chunk(openai.ChunkChoice{Delta: openai.Delta{Content: text}}))
-	})
-	endBackendSpan(span, res, err)
-	d.homeOutcome(r, be, err)
 	if err != nil {
 		if stream == nil {
 			writeBackendError(w, r, be, err)
@@ -196,8 +226,15 @@ func (d Deps) streamChat(w http.ResponseWriter, r *http.Request, req *openai.Cha
 
 	// The model may finish without any text (an empty answer); the client
 	// still gets a well-formed stream.
-	if err := start(); err != nil {
-		return
+	if stream == nil {
+		w.Header().Set("X-HMG-Backend", be.Name())
+		if m := backendModel(be); m != "" {
+			w.Header().Set("X-HMG-Backend-Model", m)
+		}
+		stream = openai.StartStream(w)
+		if err := stream.Send(chunk(openai.ChunkChoice{Delta: openai.Delta{Role: "assistant"}})); err != nil {
+			return
+		}
 	}
 	finish := res.FinishReason
 	if err := stream.Send(chunk(openai.ChunkChoice{FinishReason: &finish})); err != nil {
@@ -214,9 +251,61 @@ func (d Deps) streamChat(w http.ResponseWriter, r *http.Request, req *openai.Cha
 	_ = stream.Done()
 }
 
-// HomeUnhealthy is the route reason when the breaker kept a request away
-// from the home node.
-const HomeUnhealthy = "home_unhealthy"
+// Route reasons set by the breaker and the retry.
+const (
+	// HomeUnhealthy: the breaker kept the request away from the home node.
+	HomeUnhealthy = "home_unhealthy"
+	// HomeFailedRetried: the home node failed before any text reached the
+	// client, and Bedrock answered instead.
+	HomeFailedRetried = "home_failed_retried"
+)
+
+// errFirstTokenTimeout is how a home stream that never started is reported.
+var errFirstTokenTimeout = errors.New("no text from the home model within the first-token timeout")
+
+// chatOnce makes one non-streamed call: span, call, breaker outcome.
+func (d Deps) chatOnce(r *http.Request, be backend.Backend, req *openai.ChatRequest) (*backend.Result, error) {
+	ctx, span := startBackendSpan(r.Context(), be, req)
+	res, err := be.Chat(ctx, req)
+	endBackendSpan(span, res, err)
+	d.homeOutcome(r, be, err)
+	return res, err
+}
+
+// retriable reports whether a failed call may be tried again elsewhere: not
+// if the client has gone, and not if the request itself was at fault.
+func retriable(r *http.Request, err error) bool {
+	return r.Context().Err() == nil && !errors.Is(err, backend.ErrBadConversation)
+}
+
+// markRetry records that the home call failed and the fallback answers.
+func markRetry(w http.ResponseWriter, r *http.Request, fallback backend.Backend, err error) {
+	w.Header().Set("X-HMG-Route", HomeFailedRetried)
+	wide.Add(r.Context(),
+		slog.String("hmg.route.reason", HomeFailedRetried),
+		slog.String("hmg.route.home_error", err.Error()))
+	backendFields(r.Context(), fallback)
+}
+
+// firstTokenLimit gives a home stream HomeFirstTokenTimeout to produce its
+// first text. It returns the context to call with, a function to call when
+// text arrives (which lifts the limit), and one to call when the call ends,
+// which reports a timeout as errFirstTokenTimeout and frees the timer.
+func (d Deps) firstTokenLimit(ctx context.Context, be backend.Backend) (context.Context, func(), func(error) error) {
+	if be != d.Home || d.HomeFirstTokenTimeout <= 0 {
+		return ctx, func() {}, func(err error) error { return err }
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	timer := time.AfterFunc(d.HomeFirstTokenTimeout, func() { cancel(errFirstTokenTimeout) })
+	return ctx, func() { timer.Stop() }, func(err error) error {
+		timer.Stop()
+		if err != nil && errors.Is(context.Cause(ctx), errFirstTokenTimeout) {
+			err = errFirstTokenTimeout
+		}
+		cancel(nil)
+		return err
+	}
+}
 
 // homeAllowed asks the home breaker whether a request may go home, and
 // records its state on the main event. Without a breaker, it may.

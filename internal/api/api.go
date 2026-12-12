@@ -22,6 +22,10 @@ type Deps struct {
 	// HomeBreaker tracks the home node's health (ADR-0004); nil means no
 	// breaker, and the home node is always tried.
 	HomeBreaker *breaker.Breaker
+	// HomeFirstTokenTimeout is how long a streamed answer from the home node
+	// may take to produce its first text before it counts as failed (and,
+	// for hmg-auto, is retried on Bedrock). Zero means no limit.
+	HomeFirstTokenTimeout time.Duration
 }
 
 // NewHandler returns the gateway's routes.
