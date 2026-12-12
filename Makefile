@@ -2,7 +2,7 @@
 
 BIN := bin/gateway
 
-.PHONY: help run run-pretty test vet build clean
+.PHONY: help run run-pretty test vet ci build clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
@@ -19,6 +19,9 @@ test: ## Run the tests
 vet: ## Check formatting and run go vet
 	@test -z "$$(gofmt -l .)" || { echo "not gofmt-clean:"; gofmt -l .; exit 1; }
 	go vet ./...
+
+ci: vet ## What CI runs: formatting, vet, and the tests with the race detector
+	go test -race ./...
 
 build: ## Build the binary into bin/ (ignored by git)
 	go build -o $(BIN) ./cmd/gateway
