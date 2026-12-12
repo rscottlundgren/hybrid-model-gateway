@@ -32,7 +32,7 @@ jobs:
       - run: make ci
 
   terraform:
-    name: Terraform (fmt, validate)
+    name: Terraform (fmt, validate, test)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

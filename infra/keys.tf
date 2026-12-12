@@ -26,8 +26,12 @@ resource "aws_dynamodb_table" "api_keys" {
   # Revoking and listing go by the public ID, not the hash.
   global_secondary_index {
     name            = "by-key-id"
-    hash_key        = "key_id"
     projection_type = "ALL"
+
+    key_schema {
+      attribute_name = "key_id"
+      key_type       = "HASH"
+    }
   }
 
   # Restore to any second in the last 35 days, if a revoke goes wrong.

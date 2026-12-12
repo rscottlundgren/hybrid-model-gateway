@@ -41,12 +41,14 @@ TF := terraform -chdir=infra
 # access even on a machine where infra/ is already initialized.
 CHECK := TF_DATA_DIR=.terraform-check
 
-infra-check: ## Check Terraform formatting and validate both configurations (no AWS access)
+infra-check: ## Check Terraform formatting, validate, and run terraform test (no AWS access)
 	terraform fmt -check -recursive infra
 	$(CHECK) terraform -chdir=infra/bootstrap init -backend=false -input=false >/dev/null
 	$(CHECK) terraform -chdir=infra/bootstrap validate
+	$(CHECK) terraform -chdir=infra/bootstrap test
 	$(CHECK) $(TF) init -backend=false -input=false >/dev/null
 	$(CHECK) $(TF) validate
+	$(CHECK) $(TF) test
 
 infra-bootstrap: ## One time: create the state bucket and write infra/backend.hcl
 	terraform -chdir=infra/bootstrap init -input=false

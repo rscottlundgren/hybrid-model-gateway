@@ -70,18 +70,22 @@ resource "aws_acm_certificate" "main" {
   }
 }
 
-# Keyed by domain name, which is known before the certificate exists (the
-# record names aren't). The apex and the wildcard get the same record, so
+# Keyed by the names this file asks for, which are known before anything
+# exists (the validation records' own names aren't, until ACM makes the
+# certificate). The apex and the wildcard get the same record, so
 # allow_overwrite lets both entries write it.
+locals {
+  cert_names = toset([local.domain, "*.${local.domain}"])
+}
+
 resource "aws_route53_record" "cert_validation" {
-  for_each = {
-    for o in aws_acm_certificate.main.domain_validation_options : o.domain_name => o
-  }
+  for_each = local.cert_names
+
   zone_id         = aws_route53_zone.main.zone_id
-  name            = each.value.resource_record_name
-  type            = each.value.resource_record_type
+  name            = one([for o in aws_acm_certificate.main.domain_validation_options : o.resource_record_name if o.domain_name == each.key])
+  type            = one([for o in aws_acm_certificate.main.domain_validation_options : o.resource_record_type if o.domain_name == each.key])
   ttl             = 300
-  records         = [each.value.resource_record_value]
+  records         = [one([for o in aws_acm_certificate.main.domain_validation_options : o.resource_record_value if o.domain_name == each.key])]
   allow_overwrite = true
 }
 
