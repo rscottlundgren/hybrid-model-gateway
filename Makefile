@@ -20,8 +20,8 @@ vet: ## Check formatting and run go vet
 	@test -z "$$(gofmt -l .)" || { echo "not gofmt-clean:"; gofmt -l .; exit 1; }
 	go vet ./...
 
-ci: vet ## What CI runs: formatting, vet, and the tests with the race detector
-	go test -race ./...
+ci: vet ## What CI runs: formatting, vet, and every test with the race detector (no cache)
+	go test -race -count=1 ./...
 
 build: ## Build the binary into bin/ (ignored by git)
 	go build -o $(BIN) ./cmd/gateway
