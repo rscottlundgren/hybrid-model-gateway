@@ -23,8 +23,9 @@ vet: ## Check formatting and run go vet
 ci: vet ## What CI runs: formatting, vet, and every test with the race detector (no cache)
 	go test -race -count=1 ./...
 
-build: ## Build the binary into bin/ (ignored by git)
+build: ## Build the gateway and hmg-keys into bin/ (ignored by git)
 	go build -o $(BIN) ./cmd/gateway
+	go build -o bin/hmg-keys ./cmd/hmg-keys
 
 image: ## Build the container image locally (linux/arm64), as CI and ECR get it
 	docker buildx build --platform linux/arm64 --provenance=false -t hybrid-model-gateway:dev --load .
