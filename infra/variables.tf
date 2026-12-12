@@ -26,3 +26,21 @@ variable "vpc_cidr" {
     error_message = "vpc_cidr must be a valid /16 or smaller outside 10.0.x.x, so it can't overlap the home network 10.0.0.0/24."
   }
 }
+
+variable "parent_domain" {
+  description = "The domain this stack takes a subdomain of. Its zone lives in another account."
+  type        = string
+  default     = "studioelif.dev"
+}
+
+variable "subdomain" {
+  description = "The subdomain this stack owns: <subdomain>.<parent_domain>."
+  type        = string
+  default     = "hmg"
+}
+
+variable "dns_parent_profile" {
+  description = "AWS profile for the parent domain's account, used only to add the delegation record."
+  type        = string
+  default     = "studio-elif-admin"
+}

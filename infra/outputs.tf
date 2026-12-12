@@ -22,3 +22,18 @@ output "nat_public_ip" {
   description = "The address outbound traffic from the private subnets comes from."
   value       = aws_eip.nat.public_ip
 }
+
+output "domain" {
+  description = "The subdomain this stack owns."
+  value       = local.domain
+}
+
+output "name_servers" {
+  description = "The subdomain's name servers, as delegated from the parent zone."
+  value       = aws_route53_zone.main.name_servers
+}
+
+output "certificate_status" {
+  description = "ACM's status for the subdomain's certificate."
+  value       = aws_acm_certificate.main.status
+}
