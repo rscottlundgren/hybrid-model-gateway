@@ -49,3 +49,33 @@ func TestLoadRejectsBadLogLevel(t *testing.T) {
 		t.Errorf("error %q should name the variable", err)
 	}
 }
+
+func TestLoadOllama(t *testing.T) {
+	cfg, err := load(env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OllamaURL != "" || cfg.OllamaModel != "qwen2.5-coder:7b" {
+		t.Errorf("defaults: OllamaURL = %q, OllamaModel = %q; want unset and qwen2.5-coder:7b", cfg.OllamaURL, cfg.OllamaModel)
+	}
+
+	cfg, err = load(env(map[string]string{
+		"HMG_OLLAMA_URL":   "http://10.8.0.2:11434/",
+		"HMG_OLLAMA_MODEL": "qwen3-coder:30b",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OllamaURL != "http://10.8.0.2:11434" || cfg.OllamaModel != "qwen3-coder:30b" {
+		t.Errorf("OllamaURL = %q, OllamaModel = %q", cfg.OllamaURL, cfg.OllamaModel)
+	}
+}
+
+func TestLoadRejectsBadOllamaURL(t *testing.T) {
+	for _, v := range []string{"localhost:11434", "ftp://host", "http://", "::"} {
+		_, err := load(env(map[string]string{"HMG_OLLAMA_URL": v}))
+		if err == nil || !strings.Contains(err.Error(), "HMG_OLLAMA_URL") {
+			t.Errorf("HMG_OLLAMA_URL=%q: err = %v, want one naming the variable", v, err)
+		}
+	}
+}

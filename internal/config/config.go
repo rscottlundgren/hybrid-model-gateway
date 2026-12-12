@@ -8,7 +8,9 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
+	"strings"
 
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/logging"
 )
@@ -24,6 +26,13 @@ type Config struct {
 	// hmg-bedrock (HMG_BEDROCK_MODEL). The default is Claude Haiku 4.5,
 	// the newest Claude model the project's AWS account can call.
 	BedrockModel string
+	// OllamaURL is the base URL of the home node's Ollama server
+	// (HMG_OLLAMA_URL), for example http://localhost:11434 through an SSH
+	// tunnel, or the node's WireGuard address in AWS. Empty means the home
+	// model is not configured, and hmg-home answers 503.
+	OllamaURL string
+	// OllamaModel is the Ollama model behind hmg-home (HMG_OLLAMA_MODEL).
+	OllamaModel string
 }
 
 // Load reads the configuration from the environment. It returns an error
@@ -40,6 +49,7 @@ func load(getenv func(string) string) (Config, error) {
 		Addr:         ":8080",
 		LogLevel:     slog.LevelInfo,
 		BedrockModel: "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+		OllamaModel:  "qwen2.5-coder:7b",
 	}
 
 	if v := getenv("HMG_ADDR"); v != "" {
@@ -48,6 +58,18 @@ func load(getenv func(string) string) (Config, error) {
 
 	if v := getenv("HMG_BEDROCK_MODEL"); v != "" {
 		cfg.BedrockModel = v
+	}
+
+	if v := getenv("HMG_OLLAMA_URL"); v != "" {
+		u, err := url.Parse(v)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return Config{}, fmt.Errorf("HMG_OLLAMA_URL=%q: want an http or https URL such as http://localhost:11434", v)
+		}
+		cfg.OllamaURL = strings.TrimRight(v, "/")
+	}
+
+	if v := getenv("HMG_OLLAMA_MODEL"); v != "" {
+		cfg.OllamaModel = v
 	}
 
 	if v := getenv("HMG_LOG_LEVEL"); v != "" {

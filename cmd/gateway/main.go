@@ -61,7 +61,9 @@ func main() {
 	go func() {
 		slog.Info("listening", "event.name", "process.start", "server.address", srv.Addr,
 			"hmg.bedrock.model", cfg.BedrockModel, "cloud.region", bedrock.Region(),
-			"otel.traces.exporter", exporter)
+			"otel.traces.exporter", exporter,
+			"hmg.home.configured", cfg.OllamaURL != "", "hmg.ollama.url", cfg.OllamaURL,
+			"hmg.ollama.model", cfg.OllamaModel)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logging.Fatal(slog.Default(), "server failed",
 				"event.name", "process.start", "error.message", err.Error())
