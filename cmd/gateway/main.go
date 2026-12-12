@@ -11,10 +11,13 @@ import (
 	"syscall"
 	"time"
 
+	"go.opentelemetry.io/otel"
+
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/api"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/backend"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/config"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/logging"
+	"github.com/rscottlundgren/hybrid-model-gateway/internal/telemetry"
 )
 
 func main() {
@@ -32,9 +35,18 @@ func main() {
 			"event.name", "config.load", "error.message", err.Error())
 	}
 
+	tp, exporter, err := telemetry.Setup(context.Background())
+	if err != nil {
+		logging.Fatal(slog.Default(), "cannot set up tracing",
+			"event.name", "config.load", "error.message", err.Error())
+	}
+	otel.SetTracerProvider(tp)
+
 	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           api.LogRequests(slog.Default(), api.NewHandler(api.Deps{Bedrock: bedrock})),
+		Addr: cfg.Addr,
+		// LogRequests is outermost so its main event covers everything;
+		// Trace inside it puts the span's IDs on that event.
+		Handler:           api.LogRequests(slog.Default(), api.Trace(tp, api.NewHandler(api.Deps{Bedrock: bedrock}))),
 		ReadHeaderTimeout: 10 * time.Second,
 		// Keep idle connections open longer than the ALB's 600-second idle
 		// timeout, so the ALB, not the gateway, closes them (ADR-0002).
@@ -48,7 +60,8 @@ func main() {
 
 	go func() {
 		slog.Info("listening", "event.name", "process.start", "server.address", srv.Addr,
-			"hmg.bedrock.model", cfg.BedrockModel, "cloud.region", bedrock.Region())
+			"hmg.bedrock.model", cfg.BedrockModel, "cloud.region", bedrock.Region(),
+			"otel.traces.exporter", exporter)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logging.Fatal(slog.Default(), "server failed",
 				"event.name", "process.start", "error.message", err.Error())
@@ -64,5 +77,9 @@ func main() {
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		slog.Error("shutdown incomplete", "event.name", "process.shutdown", "error.message", err.Error())
+	}
+	// Flush spans still waiting in the batch, inside the same window.
+	if err := tp.Shutdown(shutdownCtx); err != nil {
+		slog.Error("trace flush incomplete", "event.name", "process.shutdown", "error.message", err.Error())
 	}
 }
