@@ -36,3 +36,4 @@ itself.
 | [0004](0004-circuit-breaker-for-home-node-health.md) | Detect home-node failure with a circuit breaker in the gateway, not Route 53 health checks | Proposed |
 | [0005](0005-build-a-small-go-router.md) | Build a small Go router rather than adopt LiteLLM or Agent Router | Proposed |
 | [0007](0007-claude-on-bedrock-through-converse.md) | Call Bedrock through the Converse API, with Claude Haiku 4.5 as the cloud model and Nova Pro as the fallback | Proposed |
+| [0008](0008-observability-wide-events-slo-and-two-collectors.md) | Observe through wide events, alert on an SLO's burn rate, and trace through sampling collectors | Accepted |
