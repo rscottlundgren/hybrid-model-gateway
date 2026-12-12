@@ -73,6 +73,9 @@ func (b *Bedrock) Region() string { return b.region }
 
 func (b *Bedrock) Name() string { return "bedrock" }
 
+// ModelID is the Bedrock model or inference profile this backend calls.
+func (b *Bedrock) ModelID() string { return b.modelID }
+
 func (b *Bedrock) Chat(ctx context.Context, req *openai.ChatRequest) (*Result, error) {
 	in, err := toConverse(req, b.modelID)
 	if err != nil {

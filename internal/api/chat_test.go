@@ -100,7 +100,7 @@ func TestChatErrors(t *testing.T) {
 	}{
 		{"bad JSON", Deps{Bedrock: ok}, `not json`, 400, "invalid JSON body"},
 		{"invalid request", Deps{Bedrock: ok}, `{"model":"hmg-bedrock","messages":[]}`, 400, "messages must not be empty"},
-		{"streaming not yet", Deps{Bedrock: ok}, `{"model":"hmg-bedrock","stream":true,` + user + `}`, 400, "stream"},
+		{"backend cannot stream", Deps{Bedrock: ok}, `{"model":"hmg-bedrock","stream":true,` + user + `}`, 400, "does not support streaming"},
 		{"home not yet", Deps{Bedrock: ok}, `{"model":"hmg-home",` + user + `}`, 501, "home model"},
 		{"unknown model", Deps{Bedrock: ok}, `{"model":"gpt-4",` + user + `}`, 404, "does not exist"},
 		{"backend missing", Deps{}, `{"model":"hmg-bedrock",` + user + `}`, 503, "not configured"},
