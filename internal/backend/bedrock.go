@@ -73,6 +73,10 @@ func (b *Bedrock) Region() string { return b.region }
 
 func (b *Bedrock) Name() string { return "bedrock" }
 
+// Provider is the gen_ai.provider.name the OpenTelemetry GenAI conventions
+// use for Bedrock.
+func (b *Bedrock) Provider() string { return "aws.bedrock" }
+
 // ModelID is the Bedrock model or inference profile this backend calls.
 func (b *Bedrock) ModelID() string { return b.modelID }
 
