@@ -1,0 +1,69 @@
+# The ADOT collector beside the gateway in each task (ADR-0008). The gateway
+# sends every span to it over OTLP on localhost; the collector decides
+# which traces to keep, strips anything sensitive, and sends the rest to
+# AWS X-Ray.
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: localhost:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 150
+    spike_limit_mib: 30
+
+  # Belt and braces: the gateway never puts prompts, answers, headers or
+  # keys on a span, but if a later change did, they'd stop here. (ADOT has
+  # no transform processor, so values can't be pattern-matched; whole keys
+  # are dropped instead.)
+  attributes/redact:
+    actions:
+      - { pattern: ^http\.(request|response)\.header\..*, action: delete }
+      - { pattern: ^gen_ai\.(input|output)\.messages$, action: delete }
+      - { pattern: ^gen_ai\.(system_instructions|prompt|completion)$, action: delete }
+      - { key: url.query, action: delete }
+
+  # The load balancer checks /healthz every 15 s per target: no trace needed.
+  filter/healthz:
+    error_mode: ignore
+    traces:
+      span:
+        - 'attributes["http.route"] == "GET /healthz"'
+
+  # Keep every trace worth looking at, and a sample of the rest: X-Ray
+  # charges per trace stored, and a normal fast request teaches little.
+  tail_sampling:
+    decision_wait: 10s
+    policies:
+      - name: errors
+        type: status_code
+        status_code: { status_codes: [ERROR] }
+      - name: slow
+        type: latency
+        latency: { threshold_ms: 10000 }
+      - name: some-of-the-rest
+        type: probabilistic
+        probabilistic: { sampling_percentage: 20 }
+
+  batch: {}
+
+exporters:
+  awsxray:
+    region: ${env:AWS_REGION}
+    # Index the gateway's own attributes so traces can be searched by them.
+    indexed_attributes:
+      - hmg.backend
+      - gen_ai.request.model
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/healthz, attributes/redact, tail_sampling, batch]
+      exporters: [awsxray]
+  telemetry:
+    logs:
+      level: warn

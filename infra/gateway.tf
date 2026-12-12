@@ -187,11 +187,38 @@ resource "aws_iam_role_policy" "gateway_keys" {
   })
 }
 
+# Traces: the collector beside the gateway sends sampled traces to X-Ray.
+# These actions take no resource ARN.
+resource "aws_iam_role_policy" "gateway_xray" {
+  name = "write-traces"
+  role = aws_iam_role.gateway_task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
+      Resource = "*"
+    }]
+  })
+}
+
 # --- The service ---------------------------------------------------------
 
 resource "aws_cloudwatch_log_group" "gateway" {
   name              = "/${var.project}/gateway"
   retention_in_days = 30
+}
+
+# The collector's own logs (warnings and errors only), kept apart from the
+# gateway's events.
+resource "aws_cloudwatch_log_group" "collector" {
+  name              = "/${var.project}/collector"
+  retention_in_days = 7
+}
+
+locals {
+  # Pinned: a collector upgrade is a reviewed change, like the gateway image.
+  collector_image = "public.ecr.aws/aws-observability/aws-otel-collector:v0.51.0"
 }
 
 resource "aws_ecs_task_definition" "gateway" {
@@ -208,6 +235,9 @@ resource "aws_ecs_task_definition" "gateway" {
     cpu_architecture        = "ARM64"
   }
 
+  # Two containers: the gateway, and the ADOT collector it sends spans to
+  # on localhost (ADR-0008). The collector is not essential: if it fails,
+  # the gateway keeps serving and only traces are lost.
   container_definitions = jsonencode([{
     name         = "gateway"
     image        = "${aws_ecr_repository.gateway.repository_url}:${local.image_tag}"
@@ -222,13 +252,32 @@ resource "aws_ecs_task_definition" "gateway" {
       { name = "HMG_KEYS_TABLE", value = aws_dynamodb_table.api_keys.name },
       { name = "OTEL_SERVICE_NAME", value = var.project },
       { name = "OTEL_RESOURCE_ATTRIBUTES", value = "service.version=${local.image_tag},deployment.environment.name=aws" },
+      { name = "OTEL_EXPORTER_OTLP_ENDPOINT", value = "http://localhost:4318" },
     ]
+    dependsOn = [{ containerName = "collector", condition = "START" }]
     logConfiguration = {
       logDriver = "awslogs"
       options = {
         awslogs-group         = aws_cloudwatch_log_group.gateway.name
         awslogs-region        = var.region
         awslogs-stream-prefix = "gateway"
+      }
+    }
+    }, {
+    name      = "collector"
+    image     = local.collector_image
+    essential = false
+    command   = ["--config", "env:AOT_CONFIG_CONTENT"]
+    environment = [
+      { name = "AOT_CONFIG_CONTENT", value = file("${path.module}/collector.yaml") },
+      { name = "AWS_REGION", value = var.region },
+    ]
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.collector.name
+        awslogs-region        = var.region
+        awslogs-stream-prefix = "collector"
       }
     }
   }])
