@@ -69,6 +69,26 @@ func (o *Ollama) Chat(ctx context.Context, req *openai.ChatRequest) (*Result, er
 	return res, nil
 }
 
+// Ping asks Ollama for its version: the cheapest call that proves the
+// tunnel, the node and the server are all up. The circuit breaker's probe
+// uses it.
+func (o *Ollama) Ping(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, o.base+"/api/version", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := o.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("ollama: %s", resp.Status)
+	}
+	return nil
+}
+
 // ChatStream streams the answer. Ollama sends one JSON object per line:
 // pieces of text with done=false, then a last line with done=true, the
 // finish reason and the token counts.

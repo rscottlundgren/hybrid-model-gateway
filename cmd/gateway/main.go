@@ -15,6 +15,7 @@ import (
 
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/api"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/backend"
+	"github.com/rscottlundgren/hybrid-model-gateway/internal/breaker"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/config"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/logging"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/router"
@@ -40,8 +41,15 @@ func main() {
 	// 503 and everything else works. (A nil *Ollama in the interface would
 	// not be nil, hence the explicit variable.)
 	var home backend.Backend
+	var homeBreaker *breaker.Breaker
+	probeCtx, stopProbe := context.WithCancel(context.Background())
+	defer stopProbe()
 	if cfg.OllamaURL != "" {
-		home = backend.NewOllama(cfg.OllamaURL, cfg.OllamaModel)
+		ollama := backend.NewOllama(cfg.OllamaURL, cfg.OllamaModel)
+		home = ollama
+		homeBreaker = breaker.New(cfg.HomeBreakerThreshold, cfg.HomeBreakerCoolDown)
+		homeBreaker.OnTransition = logBreakerTransition
+		go breaker.Probe(probeCtx, homeBreaker, cfg.HomeProbeInterval, 2*time.Second, ollama.Ping)
 	}
 
 	tp, exporter, err := telemetry.Setup(context.Background())
@@ -95,4 +103,18 @@ func main() {
 	if err := tp.Shutdown(shutdownCtx); err != nil {
 		slog.Error("trace flush incomplete", "event.name", "process.shutdown", "error.message", err.Error())
 	}
+}
+
+// logBreakerTransition logs each change of the home breaker's state. Opening
+// is a warning: the home node is unreachable and traffic is going to
+// Bedrock. The P4 alarm on time spent open reads these events.
+func logBreakerTransition(t breaker.Transition) {
+	level := slog.LevelInfo
+	if t.To == breaker.Open {
+		level = slog.LevelWarn
+	}
+	slog.Log(context.Background(), level, "home breaker "+t.To.String(),
+		"event.name", "hmg.breaker.transition", "hmg.breaker.name", "home",
+		"hmg.breaker.from", t.From.String(), "hmg.breaker.to", t.To.String(),
+		"hmg.breaker.reason", t.Reason, "hmg.breaker.failures", t.Failures)
 }

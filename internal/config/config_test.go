@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 )
 
 // env returns a lookup function over a fixed set of variables.
@@ -93,6 +94,22 @@ func TestLoadRouteThreshold(t *testing.T) {
 		if _, err := load(env(map[string]string{"HMG_ROUTE_MAX_HOME_PROMPT_TOKENS": v})); err == nil ||
 			!strings.Contains(err.Error(), "HMG_ROUTE_MAX_HOME_PROMPT_TOKENS") {
 			t.Errorf("%q: err = %v, want one naming the variable", v, err)
+		}
+	}
+}
+
+func TestLoadBreakerSettings(t *testing.T) {
+	cfg, err := load(env(nil))
+	if err != nil || cfg.HomeBreakerThreshold != 3 || cfg.HomeBreakerCoolDown != 15*time.Second || cfg.HomeProbeInterval != 5*time.Second {
+		t.Errorf("defaults = %d, %v, %v (err %v)", cfg.HomeBreakerThreshold, cfg.HomeBreakerCoolDown, cfg.HomeProbeInterval, err)
+	}
+	cfg, err = load(env(map[string]string{"HMG_HOME_BREAKER_THRESHOLD": "5", "HMG_HOME_BREAKER_COOLDOWN": "1m", "HMG_HOME_PROBE_INTERVAL": "2s"}))
+	if err != nil || cfg.HomeBreakerThreshold != 5 || cfg.HomeBreakerCoolDown != time.Minute || cfg.HomeProbeInterval != 2*time.Second {
+		t.Errorf("overrides = %d, %v, %v (err %v)", cfg.HomeBreakerThreshold, cfg.HomeBreakerCoolDown, cfg.HomeProbeInterval, err)
+	}
+	for k, v := range map[string]string{"HMG_HOME_BREAKER_THRESHOLD": "0", "HMG_HOME_BREAKER_COOLDOWN": "soon", "HMG_HOME_PROBE_INTERVAL": "-1s"} {
+		if _, err := load(env(map[string]string{k: v})); err == nil || !strings.Contains(err.Error(), k) {
+			t.Errorf("%s=%q: err = %v", k, v, err)
 		}
 	}
 }

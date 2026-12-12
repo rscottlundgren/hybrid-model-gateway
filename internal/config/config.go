@@ -12,6 +12,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/logging"
 )
@@ -37,6 +38,13 @@ type Config struct {
 	// Bedrock. The default leaves room for an answer in the home model's
 	// 4,096-token context window.
 	RouteMaxHomePromptTokens int
+	// The home node's circuit breaker (ADR-0004): it opens after
+	// HomeBreakerThreshold failures in a row (HMG_HOME_BREAKER_THRESHOLD),
+	// stays open for HomeBreakerCoolDown (HMG_HOME_BREAKER_COOLDOWN), and
+	// is fed by a probe every HomeProbeInterval (HMG_HOME_PROBE_INTERVAL).
+	HomeBreakerThreshold int
+	HomeBreakerCoolDown  time.Duration
+	HomeProbeInterval    time.Duration
 	// OllamaModel is the Ollama model behind hmg-home (HMG_OLLAMA_MODEL).
 	// The default is Qwen3-Coder 30B: a mixture of experts that uses about
 	// 3B parameters per token, so on the home node's CPU it writes about
@@ -61,6 +69,10 @@ func load(getenv func(string) string) (Config, error) {
 		OllamaModel:  "qwen3-coder:30b",
 
 		RouteMaxHomePromptTokens: 2000,
+
+		HomeBreakerThreshold: 3,
+		HomeBreakerCoolDown:  15 * time.Second,
+		HomeProbeInterval:    5 * time.Second,
 	}
 
 	if v := getenv("HMG_ADDR"); v != "" {
@@ -89,6 +101,30 @@ func load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("HMG_ROUTE_MAX_HOME_PROMPT_TOKENS=%q: want a whole number of tokens, 0 or more", v)
 		}
 		cfg.RouteMaxHomePromptTokens = n
+	}
+
+	if v := getenv("HMG_HOME_BREAKER_THRESHOLD"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			return Config{}, fmt.Errorf("HMG_HOME_BREAKER_THRESHOLD=%q: want a whole number, 1 or more", v)
+		}
+		cfg.HomeBreakerThreshold = n
+	}
+
+	for _, d := range []struct {
+		name string
+		to   *time.Duration
+	}{
+		{"HMG_HOME_BREAKER_COOLDOWN", &cfg.HomeBreakerCoolDown},
+		{"HMG_HOME_PROBE_INTERVAL", &cfg.HomeProbeInterval},
+	} {
+		if v := getenv(d.name); v != "" {
+			dur, err := time.ParseDuration(v)
+			if err != nil || dur <= 0 {
+				return Config{}, fmt.Errorf("%s=%q: want a positive duration such as 15s", d.name, v)
+			}
+			*d.to = dur
+		}
 	}
 
 	if v := getenv("HMG_LOG_LEVEL"); v != "" {

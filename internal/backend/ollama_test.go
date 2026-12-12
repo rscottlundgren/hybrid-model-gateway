@@ -121,3 +121,21 @@ func compact(s string) string {
 	}
 	return b.String()
 }
+
+func TestOllamaPing(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/version" {
+			w.WriteHeader(404)
+			return
+		}
+		_, _ = io.WriteString(w, `{"version":"0.40.22"}`)
+	}))
+	defer srv.Close()
+	if err := NewOllama(srv.URL, "m").Ping(t.Context()); err != nil {
+		t.Errorf("Ping = %v", err)
+	}
+	srv.Close()
+	if err := NewOllama(srv.URL, "m").Ping(t.Context()); err == nil {
+		t.Error("Ping to a closed server succeeded")
+	}
+}
