@@ -110,3 +110,25 @@ run "vpc_cannot_overlap_home" {
 
   expect_failures = [var.vpc_cidr]
 }
+
+run "slo_burn_thresholds" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      abs(aws_cloudwatch_metric_alarm.burn["fast_long"].threshold - 0.144) < 1e-9,
+      abs(aws_cloudwatch_metric_alarm.burn["fast_short"].threshold - 0.144) < 1e-9,
+      abs(aws_cloudwatch_metric_alarm.burn["slow_long"].threshold - 0.06) < 1e-9,
+      abs(aws_cloudwatch_metric_alarm.burn["slow_short"].threshold - 0.06) < 1e-9,
+    ])
+    error_message = "Burn thresholds must be 14.4x and 6x a 1% error budget (99% SLO)."
+  }
+
+  assert {
+    condition = alltrue([
+      for k, want in { fast_long = 3600, slow_long = 21600 } :
+      alltrue([for q in aws_cloudwatch_metric_alarm.burn[k].metric_query : alltrue([for m in q.metric : m.period == want])])
+    ])
+    error_message = "Long windows must be 1 h (fast) and 6 h (slow)."
+  }
+}
