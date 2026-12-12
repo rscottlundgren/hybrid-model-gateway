@@ -1,9 +1,11 @@
 package backend
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -58,6 +60,49 @@ func (o *Ollama) Chat(ctx context.Context, req *openai.ChatRequest) (*Result, er
 	res := out.result()
 	res.Text = out.Message.Content
 	return res, nil
+}
+
+// ChatStream streams the answer. Ollama sends one JSON object per line:
+// pieces of text with done=false, then a last line with done=true, the
+// finish reason and the token counts.
+func (o *Ollama) ChatStream(ctx context.Context, req *openai.ChatRequest, onText func(string) error) (*Result, error) {
+	resp, err := o.post(ctx, req, true)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 64<<10), 1<<20) // a line holds one piece; 1 MiB is plenty
+	for sc.Scan() {
+		if len(bytes.TrimSpace(sc.Bytes())) == 0 {
+			continue
+		}
+		var line ollamaResponse
+		if err := json.Unmarshal(sc.Bytes(), &line); err != nil {
+			return nil, fmt.Errorf("ollama: reading the stream: %w", err)
+		}
+		if line.Error != "" {
+			return nil, fmt.Errorf("ollama: %s", line.Error)
+		}
+		if line.Message.Content != "" {
+			if err := onText(line.Message.Content); err != nil {
+				return nil, err // usually: the client went away
+			}
+		}
+		if line.Done {
+			return line.result(), nil
+		}
+	}
+	// A cancelled context closes the body, so the read error says why;
+	// report the context's error rather than the read's.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := sc.Err(); err != nil {
+		return nil, fmt.Errorf("ollama: reading the stream: %w", err)
+	}
+	return nil, errors.New("ollama: the stream ended before the answer was done")
 }
 
 // post sends the request to /api/chat and returns the response if Ollama
