@@ -1,6 +1,6 @@
 # ADR-0004: Detect home-node failure with a circuit breaker in the gateway, not Route 53 health checks
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-17
 - **Related:** ADR-0005 (the router)
 
@@ -68,6 +68,21 @@ drive routing.
   through the relay.** Rejected: the ALB can only shift traffic between
   targets, and Bedrock is not a target, so the fallback decision would still
   live in the gateway.
+
+## Outcome (2026-12-12)
+
+Built as decided (B9), and proven live twice: stopping Ollama opened the
+breaker and Bedrock answered every request with none failed, and a timed
+outage drill on 2026-12-12 tripped the alarm and its email (ADR-0008).
+
+- Defaults: open after 3 consecutive failures, 15 s cool-down, probe every
+  5 s (`GET /api/version`), first-token timeout 90 s; all configurable.
+- Half-open allows one trial at a time.
+- Transitions are log events (`hmg.breaker.transition`), and a metric filter
+  turns openings into `HomeBreakerOpens`. The alarm is "opened in each of 3
+  consecutive minutes" rather than "time spent open", because while the
+  node is down the breaker reopens after every failed trial. It notifies;
+  it does not route.
 
 [^release-it]: M. T. Nygard, *Release It! Design and Deploy
     Production-Ready Software*, 2nd ed. Pragmatic Bookshelf, 2018.

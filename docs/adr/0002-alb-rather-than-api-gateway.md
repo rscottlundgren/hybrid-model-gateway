@@ -1,6 +1,6 @@
 # ADR-0002: Use an ALB, not API Gateway, as the front door
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-17
 - **Related:** ADR-0003 (authentication), ADR-0005 (the router)
 
@@ -63,6 +63,15 @@ Authentication, rate limiting and token budgets are the gateway's job.
   a CPU-bound model.
 - **NLB with TLS termination.** Rejected: no HTTP-level routing or health
   checks, and no path to WAF.
+
+## Outcome (2026-12-12)
+
+Built as decided (issue #3, T8): an internet-facing ALB with an ACM
+certificate for `api.hmg.studioelif.dev`, HTTP redirected to HTTPS, idle
+timeout 600 s and the gateway's idle timeout 620 s. Streamed answers from
+the home model running for minutes have passed through it. Until API keys
+arrived, the ALB briefly checked a shared token (a listener rule); that was
+removed in B10 and the ALB now forwards everything to the gateway.
 
 [^rest-quotas]: AWS, "Quotas for configuring and running a REST API in API
     Gateway."

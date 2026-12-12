@@ -1,6 +1,6 @@
 # ADR-0007: Call Bedrock through the Converse API, with Claude Haiku 4.5 as the cloud model and Nova Pro as the fallback
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-12
 - **Related:** ADR-0005 (the Go router), issue #1 (P2, bundle B3)
 
@@ -86,6 +86,15 @@ credits may or may not cover Marketplace charges.
 - **Claude Haiku 5.5 or Sonnet 5.5.** Not available to the account.
 - **Nova Pro as the default.** It works today, but Claude is the stronger
   coding model; Nova stays the fallback.
+
+## Outcome (2026-12-12)
+
+Built as decided, with Claude Haiku 4.5 available to the account, so Nova
+Pro was never needed. One change since: **throttling** (Bedrock's 429) now
+returns **503 with `Retry-After`** instead of 502, so clients wait and
+retry, and every failure's `error.type` and `error.message` go on the main
+event (commit `2dafb55`, ADR-0008). The AWS error text still never reaches
+the client. The account's quota for Haiku 4.5 is 10 requests a minute.
 
 [^converse]: AWS, "Carry out a conversation with the Converse API
     operations," *Amazon Bedrock User Guide*.
