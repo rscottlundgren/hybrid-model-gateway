@@ -43,3 +43,5 @@ itself.
 | [0012](0012-partition-projection-not-crawlers.md) | Find the history's partitions with Athena partition projection, not a Glue crawler | Accepted |
 | [0013](0013-game-days-with-fis-and-a-probe-owned-trial.md) | Test failover with FIS game days, and leave the breaker's half-open trial to the probe | Accepted |
 | [0014](0014-self-hosted-grafana-on-fargate.md) | Self-host Grafana on the gateway's Fargate cluster, configured as code | Accepted |
+| [0015](0015-plain-english-outcomes-computed-at-the-source.md) | Explain every request in plain English, computed by the gateway from typed errors | Accepted |
+| [0016](0016-trace-the-full-path-from-the-client.md) | Trace a request's full path with a small client that starts the trace | Accepted |

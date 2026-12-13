@@ -29,6 +29,13 @@ Expect breaking changes until `v1.0.0`; releases are tagged `v0.x`.
   health too. Every request is also kept as Parquet in S3 and queried with
   Athena, and a self-hosted Grafana shows it all on one page. See [ADR-0008](docs/adr/0008-observability-wide-events-slo-and-two-collectors.md)
   and ADRs 0009 to 0012.
+- **Explain what happened.** Every request's event says, in one plain
+  English sentence, what happened and why: served, rerouted, recovered
+  (something failed and the client still got an answer), failed, refused
+  or client left, with the cause from a short, fixed list rather than a
+  raw error ([ADR-0015](docs/adr/0015-plain-english-outcomes-computed-at-the-source.md)).
+  `hmg-ask` traces a request from the laptop to the last word of the
+  answer ([ADR-0016](docs/adr/0016-trace-the-full-path-from-the-client.md)).
 
 The OpenTelemetry GenAI conventions are still marked *Development*, not
 stable [^otel-genai]. This project pins the version it follows.
@@ -45,6 +52,7 @@ Live at `https://api.hmg.studioelif.dev/v1` (keys are issued by hand).
 | Observability: wide events, saved queries, SLO alerts, dashboard, X-Ray, k6 | done |
 | Request history: Parquet in S3 through Firehose, queried with Athena | done |
 | Grafana at `grafana.hmg.studioelif.dev`: live and history dashboards, as code | done |
+| Plain-English outcomes on every request; request explorer; full-path traces (`hmg-ask`) | done |
 | A reusable Terraform module giving new services the same telemetry | future work |
 
 ## Using it
@@ -66,6 +74,18 @@ curl https://api.hmg.studioelif.dev/v1/chat/completions \
 Responses carry `X-HMG-Backend`, `X-HMG-Backend-Model` and, when the router
 had a reason, `X-HMG-Route`. A throttled request gets 503 with
 `Retry-After`.
+
+To see a request's whole path, from this machine to the last word of the
+answer, send it with `hmg-ask` (built by `make build`):
+
+```bash
+scripts/ask-collector up        # a local collector, using your AWS login
+HMG_API_KEY=... bin/hmg-ask "What does a circuit breaker do?"
+```
+
+The answer streams to stdout; the timings (DNS, connect, TLS, first byte,
+first word, total), the trace ID and a link to the request explorer go to
+stderr. `scripts/ask-collector down` stops the collector.
 
 ## Configuration
 
@@ -125,15 +145,23 @@ Deploying, with AWS credentials for the project's account:
 - **Grafana:** `https://grafana.hmg.studioelif.dev` (user `admin`; the
   password is in Secrets Manager as `hybrid-model-gateway/grafana-admin`):
   the live gateway and its whole history in one place (ADR-0014).
-  `scripts/grafana-share` prints read-only public links. Dashboards and
+  `scripts/grafana-share` prints read-only public links. The **request
+  explorer** (login only) searches requests by text and outcome; clicking
+  a trace ID shows that request's log lines and its X-Ray trace. Public
+  panels use aggregate queries only, since event-level results carry a
+  pointer that encodes the account ID (ADR-0015). Dashboards and
   data sources are files in `grafana/`; change them there, then
   `scripts/push-grafana` and apply.
+- **What happened:** every main event has `hmg.outcome` and
+  `hmg.explanation` (and `hmg.route.home_cause` or `hmg.error.cause` when
+  something failed). Only `failed` means a client saw an error;
+  `recovered` and `rerouted` are the gateway working around one.
 - **Questions:** `scripts/insights` lists and runs the saved Logs Insights
   queries (traffic by route, latency, cost, refusals, errors, breaker).
 - **History:** every request's main event since the gateway went live, as
   Parquet in S3 (ADRs 0009 to 0012). `scripts/athena --saved` lists the saved
   queries (savings, cost by route, latency, timeline, failures, refusals,
-  home model speed) and `--saved NAME` runs one; `scripts/athena "SQL"` runs
+  what happened, home model speed) and `--saved NAME` runs one; `scripts/athena "SQL"` runs
   any query against the `requests` table. Field names there have
   underscores for dots (`url.path` is `url_path`).
 - **Load:** `HMG_API_KEY=... k6 run -e SCENARIO=steady load/chat.js`.
