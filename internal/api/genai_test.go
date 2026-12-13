@@ -16,15 +16,53 @@ import (
 )
 
 // chatSpans posts a chat request with tracing on and returns the backend
-// (client) span and the server span.
+// (client) span and the server span, found by kind: the other spans are the
+// handling steps (key check, routing, streaming).
 func chatSpans(t *testing.T, be backend.Backend, body string) (client, server sdktrace.ReadOnlySpan) {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
 	spans, _ := tracedAll(t, NewHandler(Deps{Bedrock: be}), req)
-	if len(spans) != 2 {
-		t.Fatalf("got %d spans, want the backend span and the server span", len(spans))
+	for _, s := range spans {
+		switch s.SpanKind() {
+		case trace.SpanKindClient:
+			client = s
+		case trace.SpanKindServer:
+			server = s
+		}
 	}
-	return spans[0], spans[1] // the client span ends first
+	if client == nil || server == nil {
+		t.Fatalf("got %d spans without a backend span and a server span", len(spans))
+	}
+	return client, server
+}
+
+// The trace shows the steps of handling a request, each a child of the
+// server span: routing, the backend call, and (when streamed) the stream.
+func TestHandlingStepsAreSpans(t *testing.T) {
+	fake := &providerFake{fakeStreamer{pieces: []string{"a"}, res: &backend.Result{FinishReason: "stop"}}}
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"hmg-bedrock",`+streamUser+`}`))
+	spans, _ := tracedAll(t, NewHandler(Deps{Bedrock: fake}), req)
+	names := map[string]sdktrace.ReadOnlySpan{}
+	var server sdktrace.ReadOnlySpan
+	for _, s := range spans {
+		names[s.Name()] = s
+		if s.SpanKind() == trace.SpanKindServer {
+			server = s
+		}
+	}
+	for _, want := range []string{"routing decision", "stream answer to client"} {
+		s, ok := names[want]
+		if !ok {
+			t.Errorf("no %q span among %v", want, len(spans))
+			continue
+		}
+		if s.Parent().SpanID() != server.SpanContext().SpanID() {
+			t.Errorf("%q is not a child of the server span", want)
+		}
+	}
+	if got := attr(names["routing decision"], "hmg.route.reason").String(); got != "requested" {
+		t.Errorf("routing span reason = %q", got)
+	}
 }
 
 func TestBackendSpan(t *testing.T) {

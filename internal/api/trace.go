@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 
@@ -33,6 +34,8 @@ func Trace(tp trace.TracerProvider, next http.Handler) http.Handler {
 			trace.WithAttributes(
 				attribute.String("http.request.method", r.Method),
 				attribute.String("url.path", r.URL.Path),
+				// The collector keeps every trace from scripts/ask by this.
+				attribute.String("user_agent.original", r.UserAgent()),
 			))
 		defer span.End()
 
@@ -60,4 +63,12 @@ func Trace(tp trace.TracerProvider, next http.Handler) http.Handler {
 			span.SetStatus(codes.Error, http.StatusText(status))
 		}
 	})
+}
+
+// step starts a child span for one step of handling a request (the key
+// check, the routing decision, streaming the answer), so a trace shows
+// where the time went, not only the backend call.
+func step(ctx context.Context, name string, attrs ...attribute.KeyValue) (context.Context, trace.Span) {
+	tracer := trace.SpanFromContext(ctx).TracerProvider().Tracer(instrumentation)
+	return tracer.Start(ctx, name, trace.WithAttributes(attrs...))
 }

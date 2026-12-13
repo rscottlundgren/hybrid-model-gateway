@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"go.opentelemetry.io/otel/attribute"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -29,7 +30,10 @@ func RequireKey(c *keys.Checker, next http.Handler) http.Handler {
 			refuse(w, r, "missing", "missing API key: send it as Authorization: Bearer hmg_...")
 			return
 		}
-		rec, err := c.Check(r.Context(), key)
+		ctx, span := step(r.Context(), "api key check")
+		rec, err := c.Check(ctx, key)
+		span.SetAttributes(attribute.String("hmg.auth.result", authResult(err)))
+		span.End()
 		switch {
 		case errors.Is(err, keys.ErrMalformed), errors.Is(err, keys.ErrUnknown):
 			refuse(w, r, "invalid", "invalid API key")
@@ -61,4 +65,18 @@ func bearer(r *http.Request) (string, bool) {
 func refuse(w http.ResponseWriter, r *http.Request, result, msg string) {
 	wide.Add(r.Context(), slog.String("hmg.auth.result", result))
 	openai.WriteError(w, http.StatusUnauthorized, openai.ErrInvalidRequest, msg)
+}
+
+// authResult names a key check's result as the main event does.
+func authResult(err error) string {
+	switch {
+	case err == nil:
+		return "ok"
+	case errors.Is(err, keys.ErrMalformed), errors.Is(err, keys.ErrUnknown):
+		return "invalid"
+	case errors.Is(err, keys.ErrRevoked):
+		return "revoked"
+	default:
+		return "error"
+	}
 }

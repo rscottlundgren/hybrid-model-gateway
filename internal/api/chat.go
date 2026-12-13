@@ -14,6 +14,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/backend"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/breaker"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/openai"
@@ -47,6 +51,8 @@ func (d Deps) chat(w http.ResponseWriter, r *http.Request) {
 	// way the main event says where the request went and why.
 	var be backend.Backend
 	reason := "requested"
+	_, routeSpan := step(r.Context(), "routing decision")
+	defer routeSpan.End() // ending again below is a no-op; this covers the early returns
 	switch req.Model {
 	case "hmg-auto":
 		dec := d.Route.Pick(&req, d.Home, d.Bedrock)
@@ -76,6 +82,11 @@ func (d Deps) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wide.Add(r.Context(), slog.String("hmg.route.reason", reason))
+	routeSpan.SetAttributes(attribute.String("hmg.route.reason", reason))
+	if be != nil {
+		routeSpan.SetAttributes(attribute.String("hmg.backend", be.Name()))
+	}
+	routeSpan.End()
 	if be == nil {
 		openai.WriteError(w, http.StatusServiceUnavailable, openai.ErrServer, req.Model+" is not configured")
 		return
@@ -196,6 +207,13 @@ func (d Deps) streamChat(w http.ResponseWriter, r *http.Request, req *openai.Cha
 	var stream *openai.Stream
 	var res *backend.Result
 	var err error
+	// From the first word sent to the client until the stream ends.
+	var streamSpan trace.Span
+	defer func() {
+		if streamSpan != nil {
+			streamSpan.End()
+		}
+	}()
 	for {
 		// Headers go out with the first event, so the model must be known
 		// before the answer is; backends that know it up front say so.
@@ -215,6 +233,7 @@ func (d Deps) streamChat(w http.ResponseWriter, r *http.Request, req *openai.Cha
 			// watching an editor, this is the latency that matters.
 			wide.Add(r.Context(), slog.Float64("hmg.time_to_first_token_ms", ms(time.Since(began))))
 			span.AddEvent("gen_ai.first_token")
+			_, streamSpan = step(r.Context(), "stream answer to client", attribute.String("hmg.backend", be.Name()))
 			stream = openai.StartStream(w)
 			return stream.Send(chunk(openai.ChunkChoice{Delta: openai.Delta{Role: "assistant"}}))
 		}
