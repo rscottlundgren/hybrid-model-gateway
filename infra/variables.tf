@@ -68,3 +68,9 @@ variable "alert_email" {
   type        = string
   default     = ""
 }
+
+variable "grafana_image_tag" {
+  description = "Grafana image tag to run (the tree hash of grafana/, from scripts/push-grafana). Empty: the most recently pushed image."
+  type        = string
+  default     = ""
+}

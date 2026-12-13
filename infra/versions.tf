@@ -1,12 +1,17 @@
 terraform {
   # 1.10 brought S3-native state locking (use_lockfile), so no DynamoDB
-  # lock table is needed.
-  required_version = ">= 1.10"
+  # lock table is needed; 1.11 brought write-only attributes, which keep the
+  # Grafana admin password out of state.
+  required_version = ">= 1.11"
 
   required_providers {
     aws = {
       source  = "hashicorp/aws"
       version = "~> 6.75"
+    }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.7"
     }
   }
 

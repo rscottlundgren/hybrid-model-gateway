@@ -9,7 +9,8 @@ mock_provider "aws" {
 }
 
 variables {
-  image_tag = "test" # skip the lookup of the latest pushed image
+  image_tag         = "test" # skip the lookups of the latest pushed images
+  grafana_image_tag = "test"
 }
 
 override_data {
@@ -195,5 +196,23 @@ run "gameday_is_bounded" {
       anytrue([for p in a.parameter : p.key == "startInstancesAfterDuration" && p.value == "PT5M"])
     ])
     error_message = "The relay must come back on its own, 5 minutes after the experiment stops it."
+  }
+}
+
+# EC2 rejects security group descriptions outside a small character set
+# (no apostrophes). An apostrophe once left the relay without egress, and
+# then the Grafana EFS group failed to create; this catches it at plan.
+run "security_group_descriptions_are_valid" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for d in [
+        aws_security_group.alb.description, aws_security_group.tasks.description,
+        aws_security_group.relay.description, aws_security_group.grafana.description,
+        aws_security_group.grafana_efs.description,
+      ] : can(regex("^[a-zA-Z0-9. _\\-:/()#,@\\[\\]+=&;{}!$*]{0,255}$", d))
+    ])
+    error_message = "A security group description uses a character EC2 rejects (an apostrophe?)."
   }
 }

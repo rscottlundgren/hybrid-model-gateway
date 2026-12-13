@@ -1,0 +1,3 @@
+# Data sources arrive in G2 (issue #7).
+apiVersion: 1
+datasources: []

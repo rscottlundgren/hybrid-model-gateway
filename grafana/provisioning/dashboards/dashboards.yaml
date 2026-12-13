@@ -1,0 +1,10 @@
+# Dashboards are files in grafana/dashboards, loaded at startup and not
+# editable in the UI: change the file, rebuild, redeploy.
+apiVersion: 1
+providers:
+  - name: hybrid-model-gateway
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana-dashboards

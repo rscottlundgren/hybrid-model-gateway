@@ -83,3 +83,14 @@ output "dashboard_url" {
   description = "The gateway's CloudWatch dashboard."
   value       = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/${aws_cloudwatch_dashboard.gateway.dashboard_name}"
 }
+
+output "grafana_repository_url" {
+  description = "Where scripts/push-grafana pushes the Grafana image. Contains the account ID, so it is kept out of plan output."
+  value       = aws_ecr_repository.grafana.repository_url
+  sensitive   = true
+}
+
+output "grafana_url" {
+  description = "Grafana, behind the gateway's load balancer."
+  value       = "https://${local.grafana_domain}"
+}
