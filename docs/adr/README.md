@@ -42,3 +42,4 @@ itself.
 | [0011](0011-store-the-history-as-parquet.md) | Store the request history as Parquet, converted by Firehose against a Glue schema | Accepted |
 | [0012](0012-partition-projection-not-crawlers.md) | Find the history's partitions with Athena partition projection, not a Glue crawler | Accepted |
 | [0013](0013-game-days-with-fis-and-a-probe-owned-trial.md) | Test failover with FIS game days, and leave the breaker's half-open trial to the probe | Accepted |
+| [0014](0014-self-hosted-grafana-on-fargate.md) | Self-host Grafana on the gateway's Fargate cluster, configured as code | Accepted |

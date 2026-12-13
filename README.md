@@ -27,7 +27,7 @@ Expect breaking changes until `v1.0.0`; releases are tagged `v0.x`.
   multiwindow, multi-burn-rate alerts by email [^sre-workbook], and
   tail-sampled traces in X-Ray. A collector on the home node reports its
   health too. Every request is also kept as Parquet in S3 and queried with
-  Athena. See [ADR-0008](docs/adr/0008-observability-wide-events-slo-and-two-collectors.md)
+  Athena, and a self-hosted Grafana shows it all on one page. See [ADR-0008](docs/adr/0008-observability-wide-events-slo-and-two-collectors.md)
   and ADRs 0009 to 0012.
 
 The OpenTelemetry GenAI conventions are still marked *Development*, not
@@ -44,7 +44,7 @@ Live at `https://api.hmg.studioelif.dev/v1` (keys are issued by hand).
 | Infrastructure (Terraform): VPC, relay, ECS Fargate, ALB, DNS, DynamoDB | done |
 | Observability: wide events, saved queries, SLO alerts, dashboard, X-Ray, k6 | done |
 | Request history: Parquet in S3 through Firehose, queried with Athena | done |
-| Grafana | planned |
+| Grafana at `grafana.hmg.studioelif.dev`: live and history dashboards, as code | done |
 | A reusable Terraform module giving new services the same telemetry | future work |
 
 ## Using it
@@ -122,6 +122,12 @@ Deploying, with AWS credentials for the project's account:
   slow burn, and home node down. Each emails again when it clears.
 - **Dashboard:** CloudWatch → Dashboards → `hybrid-model-gateway`
   (`terraform -chdir=infra output dashboard_url`).
+- **Grafana:** `https://grafana.hmg.studioelif.dev` (user `admin`; the
+  password is in Secrets Manager as `hybrid-model-gateway/grafana-admin`):
+  the live gateway and its whole history in one place (ADR-0014).
+  `scripts/grafana-share` prints read-only public links. Dashboards and
+  data sources are files in `grafana/`; change them there, then
+  `scripts/push-grafana` and apply.
 - **Questions:** `scripts/insights` lists and runs the saved Logs Insights
   queries (traffic by route, latency, cost, refusals, errors, breaker).
 - **History:** every request's main event since the gateway went live, as
