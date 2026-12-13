@@ -44,6 +44,7 @@ func LogRequests(l *slog.Logger, next http.Handler) http.Handler {
 			return
 		}
 
+		durationMS := float64(time.Since(start).Microseconds()) / 1000
 		ev := slog.NewRecord(start, level, "request", 0)
 		ev.AddAttrs(
 			slog.Bool("main", true),
@@ -52,7 +53,7 @@ func LogRequests(l *slog.Logger, next http.Handler) http.Handler {
 			slog.String("url.path", r.URL.Path),
 			slog.Int("http.response.status_code", status),
 			slog.Int64("http.response.body.size", rec.bytes),
-			slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
+			slog.Float64("duration_ms", durationMS),
 			slog.Bool("error", status >= 500),
 		)
 		// The route template (e.g. "GET /v1/models"), set by ServeMux once
@@ -63,7 +64,16 @@ func LogRequests(l *slog.Logger, next http.Handler) http.Handler {
 		if ua := r.UserAgent(); ua != "" {
 			ev.AddAttrs(slog.String("user_agent.original", ua))
 		}
-		ev.AddAttrs(fields.Attrs()...)
+		attrs := fields.Attrs()
+		ev.AddAttrs(attrs...)
+		// What happened, in plain English (issue #8), worked out from the
+		// event's own fields so the two can never disagree.
+		byKey := make(map[string]slog.Value, len(attrs))
+		for _, a := range attrs {
+			byKey[a.Key] = a.Value
+		}
+		outcome, sentence := explain(r.URL.Path, status, durationMS, byKey)
+		ev.AddAttrs(slog.String("hmg.outcome", outcome), slog.String("hmg.explanation", sentence))
 		_ = l.Handler().Handle(ctx, ev)
 	})
 }

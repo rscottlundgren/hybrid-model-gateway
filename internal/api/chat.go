@@ -175,7 +175,8 @@ func logBackendError(r *http.Request, be backend.Backend, err error) {
 	if len(msg) > 500 {
 		msg = msg[:500]
 	}
-	wide.Add(r.Context(), slog.String("error.type", errorType(err)), slog.String("error.message", msg))
+	wide.Add(r.Context(), slog.String("error.type", errorType(err)), slog.String("error.message", msg),
+		slog.String("hmg.error.cause", causeOf(err)))
 	slog.ErrorContext(r.Context(), "backend failed",
 		"event.name", "gen_ai.backend.error", "gen_ai.backend", be.Name(), "error.message", err.Error())
 }
@@ -332,7 +333,8 @@ func markRetry(w http.ResponseWriter, r *http.Request, fallback backend.Backend,
 	w.Header().Set("X-HMG-Route", HomeFailedRetried)
 	wide.Add(r.Context(),
 		slog.String("hmg.route.reason", HomeFailedRetried),
-		slog.String("hmg.route.home_error", err.Error()))
+		slog.String("hmg.route.home_error", err.Error()),
+		slog.String("hmg.route.home_cause", causeOf(err)))
 	backendFields(r.Context(), fallback)
 }
 
