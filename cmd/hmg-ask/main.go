@@ -150,6 +150,10 @@ func run(ctx context.Context, base, key, model string, maxTokens int, prompt str
 	}
 	t.last = time.Now()
 	fmt.Println()
+	if err := sc.Err(); err != nil {
+		fmt.Fprintln(os.Stderr, "[the answer stopped early]", err)
+		root.SetAttributes(attribute.String("error.message", err.Error()))
+	}
 	if resp.StatusCode != http.StatusOK {
 		var e struct{ Error struct{ Message string } }
 		_ = json.Unmarshal([]byte(sc.Text()), &e)
