@@ -169,8 +169,11 @@ resource "aws_efs_access_point" "grafana" {
 
 # --- What Grafana may do ---------------------------------------------------------
 #
-# G1: mount its EFS. Read access to CloudWatch, Athena and X-Ray comes with
-# the data sources (G2).
+# Mount its EFS, and read: CloudWatch metrics and alarms, Logs Insights over
+# this project's log groups, the Athena history, and X-Ray traces. Athena
+# needs to write query results to the results bucket; nothing else is
+# written anywhere. Metric and trace reads can't be scoped to a namespace or
+# service in IAM, so those are account-wide, read-only.
 
 resource "aws_iam_role" "grafana_task" {
   name = "${var.project}-grafana-task"
@@ -196,6 +199,73 @@ resource "aws_iam_role_policy" "grafana_efs" {
       Resource  = aws_efs_file_system.grafana.arn
       Condition = { StringEquals = { "elasticfilesystem:AccessPointArn" = aws_efs_access_point.grafana.arn } }
     }]
+  })
+}
+
+resource "aws_iam_role_policy" "grafana_read" {
+  name = "read-observability-data"
+  role = aws_iam_role.grafana_task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "Metrics"
+        Effect = "Allow"
+        Action = ["cloudwatch:DescribeAlarms", "cloudwatch:DescribeAlarmHistory", "cloudwatch:DescribeAlarmsForMetric",
+          "cloudwatch:GetMetricData", "cloudwatch:GetMetricStatistics", "cloudwatch:ListMetrics",
+        "ec2:DescribeRegions", "logs:DescribeLogGroups", "logs:GetQueryResults", "logs:StopQuery"]
+        Resource = "*"
+      },
+      {
+        Sid      = "ProjectLogs"
+        Effect   = "Allow"
+        Action   = ["logs:StartQuery", "logs:GetLogGroupFields", "logs:GetLogEvents", "logs:FilterLogEvents"]
+        Resource = "arn:aws:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/${var.project}/*"
+      },
+      {
+        Sid    = "Traces"
+        Effect = "Allow"
+        Action = ["xray:BatchGetTraces", "xray:GetTraceSummaries", "xray:GetTraceGraph", "xray:GetServiceGraph",
+        "xray:GetTimeSeriesServiceStatistics", "xray:GetInsightSummaries", "xray:GetGroups", "xray:GetGroup"]
+        Resource = "*"
+      },
+      {
+        Sid      = "AthenaList"
+        Effect   = "Allow"
+        Action   = ["athena:ListWorkGroups", "athena:ListDataCatalogs", "athena:ListDatabases", "athena:ListTableMetadata", "athena:GetTableMetadata", "athena:GetDataCatalog"]
+        Resource = "*"
+      },
+      {
+        Sid    = "AthenaQueries"
+        Effect = "Allow"
+        Action = ["athena:GetWorkGroup", "athena:StartQueryExecution", "athena:GetQueryExecution",
+        "athena:GetQueryResults", "athena:StopQueryExecution"]
+        Resource = aws_athena_workgroup.history.arn
+      },
+      {
+        Sid    = "HistoryCatalog"
+        Effect = "Allow"
+        Action = ["glue:GetDatabase", "glue:GetDatabases", "glue:GetTable", "glue:GetTables", "glue:GetPartition", "glue:GetPartitions"]
+        Resource = [
+          "arn:aws:glue:${var.region}:${data.aws_caller_identity.current.account_id}:catalog",
+          aws_glue_catalog_database.history.arn,
+          "arn:aws:glue:${var.region}:${data.aws_caller_identity.current.account_id}:table/${aws_glue_catalog_database.history.name}/*",
+        ]
+      },
+      {
+        Sid      = "ReadHistory"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:ListBucket", "s3:GetBucketLocation"]
+        Resource = [aws_s3_bucket.history["history"].arn, "${aws_s3_bucket.history["history"].arn}/*"]
+      },
+      {
+        Sid    = "WriteQueryResults"
+        Effect = "Allow"
+        Action = ["s3:GetObject", "s3:PutObject", "s3:ListBucket", "s3:GetBucketLocation",
+        "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
+        Resource = [aws_s3_bucket.history["results"].arn, "${aws_s3_bucket.history["results"].arn}/*"]
+      },
+    ]
   })
 }
 
