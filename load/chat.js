@@ -8,7 +8,7 @@
 //                    stopped: the pinned requests get 503s, far past the
 //                    SLO's fast-burn threshold, so the fast-burn alert
 //                    fires and emails (ADR-0008).
-//   SCENARIO=gameday 16 minutes at 6 requests a minute to hmg-auto, while
+//   SCENARIO=gameday 16 minutes (or DURATION) at 6 requests a minute to hmg-auto, while
 //                    the FIS experiment cuts the tunnel (issue #6): every
 //                    request should succeed, from home before and after,
 //                    from Bedrock during.
@@ -52,7 +52,7 @@ const scenarios = {
       exec: "gameday",
       rate: 6,
       timeUnit: "1m",
-      duration: "16m",
+      duration: __ENV.DURATION || "16m",
       preAllocatedVUs: 3,
       maxVUs: 10,
     },
