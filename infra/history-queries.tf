@@ -95,6 +95,18 @@ locals {
       SQL
     }
 
+    "what-happened" = {
+      description = "Outcomes in plain English (from 2026-12-13): how many requests were served, rerouted, recovered or failed, and why."
+      sql         = <<-SQL
+        SELECT hmg_outcome AS outcome, coalesce(hmg_route_home_cause, hmg_error_cause, '-') AS cause,
+               count(*) AS requests, arbitrary(hmg_explanation) AS example
+        FROM requests
+        WHERE hmg_outcome IS NOT NULL AND url_path <> '/healthz'
+        GROUP BY 1, 2
+        ORDER BY requests DESC
+      SQL
+    }
+
     "home-model-speed" = {
       description = "The home model's prompt and generation speed per hour (tokens per second)."
       sql         = <<-SQL

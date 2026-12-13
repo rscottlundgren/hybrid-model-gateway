@@ -144,6 +144,11 @@ locals {
     ["hmg_ollama_generation_ms", "double", ""],
     ["hmg_ollama_prompt_tokens_per_s", "double", ""],
     ["hmg_ollama_generation_tokens_per_s", "double", ""],
+    # What happened, in plain English (issue #8; present from 2026-12-13).
+    ["hmg_outcome", "string", "served, rerouted, recovered, failed, refused or client_left"],
+    ["hmg_explanation", "string", "One plain-English sentence"],
+    ["hmg_route_home_cause", "string", "Why a home call that was retried failed (closed vocabulary)"],
+    ["hmg_error_cause", "string", "Why the error a client got happened (closed vocabulary)"],
   ]
 }
 
