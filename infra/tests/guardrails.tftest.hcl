@@ -180,3 +180,20 @@ run "history_is_private_and_capped" {
     error_message = "The requests table must use partition projection (ADR-0012)."
   }
 }
+
+run "gameday_is_bounded" {
+  command = plan
+
+  assert {
+    condition     = length(aws_fis_experiment_template.gameday.stop_condition) == 1
+    error_message = "The game-day experiment must have a stop condition (the SLO fast-burn alert)."
+  }
+
+  assert {
+    condition = alltrue([
+      for a in aws_fis_experiment_template.gameday.action :
+      anytrue([for p in a.parameter : p.key == "startInstancesAfterDuration" && p.value == "PT5M"])
+    ])
+    error_message = "The relay must come back on its own, 5 minutes after the experiment stops it."
+  }
+}
