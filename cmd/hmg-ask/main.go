@@ -171,7 +171,15 @@ func run(ctx context.Context, base, key, model string, maxTokens int, prompt str
 	child("dns lookup", t.dnsStart, t.dnsDone)
 	child("connect", t.connStart, t.connDone)
 	child("tls handshake", t.tlsStart, t.tlsDone)
-	child("send request", sent, t.wrote)
+	// Sending starts once the connection is ready (after TLS, or at once
+	// on a reused connection), so the steps don't overlap.
+	sendStart := sent
+	for _, ready := range []time.Time{t.dnsDone, t.connDone, t.tlsDone} {
+		if ready.After(sendStart) {
+			sendStart = ready
+		}
+	}
+	child("send request", sendStart, t.wrote)
 	child("wait for first byte", t.wrote, t.firstByte)
 	child("receive answer", t.firstByte, t.last)
 	root.SetAttributes(
