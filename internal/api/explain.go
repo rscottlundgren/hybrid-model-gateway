@@ -157,7 +157,7 @@ func explain(path string, status int, durationMS float64, f fields) (outcome, se
 	}
 	tokens := ""
 	if f.has("hmg.route.estimated_prompt_tokens") {
-		tokens = fmt.Sprintf(" (~%d tokens)", f["hmg.route.estimated_prompt_tokens"].Int64())
+		tokens = fmt.Sprintf(" (~%s tokens)", thousands(f["hmg.route.estimated_prompt_tokens"].Int64()))
 	}
 	switch reason {
 	case HomeFailedRetried:
@@ -176,4 +176,13 @@ func explain(path string, status int, durationMS float64, f fields) (outcome, se
 		return OutcomeServed, fmt.Sprintf("Answered %s in %s, as the request asked (%s).", where, took, f.str("gen_ai.request.model"))
 	}
 	return OutcomeServed, fmt.Sprintf("Answered %s in %s.", where, took)
+}
+
+// thousands writes n with comma separators (2485 -> "2,485"), for people.
+func thousands(n int64) string {
+	s := fmt.Sprint(n)
+	for i := len(s) - 3; i > 0 && s[i-1] != '-'; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }

@@ -88,3 +88,11 @@ func TestMainEventExplainsARecovery(t *testing.T) {
 		t.Errorf("explanation = %q", s)
 	}
 }
+
+func TestThousands(t *testing.T) {
+	for n, want := range map[int64]string{8: "8", 999: "999", 2485: "2,485", 1234567: "1,234,567", -2485: "-2,485"} {
+		if got := thousands(n); got != want {
+			t.Errorf("thousands(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
