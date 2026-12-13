@@ -76,13 +76,24 @@ func TestRefusedConversationsDontCount(t *testing.T) {
 	}
 }
 
-func TestStreamedHomeSuccessCloses(t *testing.T) {
+// The half-open trial belongs to the probe: a user request during it goes
+// to Bedrock (hmg-auto) and leaves the breaker for the probe to close.
+func TestHalfOpenSendsUsersElsewhere(t *testing.T) {
 	b := breaker.New(1, time.Nanosecond)
 	b.Failure("down")
-	time.Sleep(time.Millisecond) // cool-down over: the next call is the trial
-	home := &fakeStreamer{pieces: []string{"ok"}, res: &backend.Result{FinishReason: "stop"}}
-	post(t, Deps{Home: home, HomeBreaker: b}, `{"model":"hmg-home",`+streamUser+`}`)
+	time.Sleep(time.Millisecond) // cool-down over: half-open
+	home := &fakeStreamer{pieces: []string{"home"}, res: &backend.Result{FinishReason: "stop"}}
+	bedrock := &fakeStreamer{pieces: []string{"bedrock"}, res: &backend.Result{FinishReason: "stop"}}
+	rec := post(t, Deps{Home: home, Bedrock: bedrock, HomeBreaker: b,
+		Route: router.Rule{MaxHomePromptTokens: 2000}}, `{"model":"hmg-auto",`+streamUser+`}`)
+	if body := rec.Body.String(); !strings.Contains(body, `"bedrock"`) || strings.Contains(body, `"home"`) {
+		t.Errorf("answered by home while half-open; want Bedrock:\n%s", body)
+	}
+	if b.State() != breaker.HalfOpen {
+		t.Errorf("state = %v, want the trial left to the probe", b.State())
+	}
+	b.Success("probe ok")
 	if b.State() != breaker.Closed {
-		t.Errorf("state = %v, want a successful streamed trial to close it", b.State())
+		t.Errorf("state = %v, want the probe's success to close it", b.State())
 	}
 }

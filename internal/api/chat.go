@@ -10,9 +10,12 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/backend"
+	"github.com/rscottlundgren/hybrid-model-gateway/internal/breaker"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/openai"
 	"github.com/rscottlundgren/hybrid-model-gateway/internal/wide"
 )
@@ -197,13 +200,12 @@ func (d Deps) streamChat(w http.ResponseWriter, r *http.Request, req *openai.Cha
 		// before the answer is; backends that know it up front say so.
 		model := backendModel(be)
 		ctx, span := startBackendSpan(r.Context(), be, req)
-		ctx, firstText, done := d.firstTokenLimit(ctx, be)
+		ctx, tick, done := d.homeWatchdog(ctx, be)
 
 		start := func() error {
 			if stream != nil {
 				return nil
 			}
-			firstText()
 			w.Header().Set("X-HMG-Backend", be.Name())
 			if model != "" {
 				w.Header().Set("X-HMG-Backend-Model", model)
@@ -217,6 +219,7 @@ func (d Deps) streamChat(w http.ResponseWriter, r *http.Request, req *openai.Cha
 		}
 
 		res, err = be.ChatStream(ctx, req, func(text string) error {
+			tick()
 			if err := start(); err != nil {
 				return err
 			}
@@ -290,10 +293,29 @@ const (
 // errFirstTokenTimeout is how a home stream that never started is reported.
 var errFirstTokenTimeout = errors.New("no text from the home model within the first-token timeout")
 
-// chatOnce makes one non-streamed call: span, call, breaker outcome.
+// chatOnce makes one non-streamed call: span, call, breaker outcome. A home
+// call is streamed from Ollama all the same, and the text gathered here, so
+// the watchdog sees it progress: a tunnel that dies mid-call drops packets
+// without an error, and only a deadline (or the breaker opening) notices.
+// Nothing has reached the client yet, so a failure can still be retried.
 func (d Deps) chatOnce(r *http.Request, be backend.Backend, req *openai.ChatRequest) (*backend.Result, error) {
 	ctx, span := startBackendSpan(r.Context(), be, req)
-	res, err := be.Chat(ctx, req)
+	var res *backend.Result
+	var err error
+	if st, ok := be.(backend.Streamer); ok && be == d.Home {
+		wctx, tick, done := d.homeWatchdog(ctx, be)
+		var text strings.Builder
+		res, err = st.ChatStream(wctx, req, func(s string) error {
+			tick()
+			text.WriteString(s)
+			return nil
+		})
+		if err = done(err); err == nil {
+			res.Text = text.String()
+		}
+	} else {
+		res, err = be.Chat(ctx, req)
+	}
 	endBackendSpan(span, res, err)
 	d.homeOutcome(r, be, err)
 	return res, err
@@ -314,24 +336,70 @@ func markRetry(w http.ResponseWriter, r *http.Request, fallback backend.Backend,
 	backendFields(r.Context(), fallback)
 }
 
-// firstTokenLimit gives a home stream HomeFirstTokenTimeout to produce its
-// first text. It returns the context to call with, a function to call when
-// text arrives (which lifts the limit), and one to call when the call ends,
-// which reports a timeout as errFirstTokenTimeout and frees the timer.
-func (d Deps) firstTokenLimit(ctx context.Context, be backend.Backend) (context.Context, func(), func(error) error) {
-	if be != d.Home || d.HomeFirstTokenTimeout <= 0 {
+// Why a home call was abandoned by the gateway rather than failed by Ollama.
+var (
+	errHomeStalled = errors.New("the home model stopped sending text within the stall timeout")
+	errHomeLost    = errors.New("the home breaker opened while the call was waiting")
+)
+
+// homeWatchdog guards a call to the home node, which can die silently (a
+// dead tunnel drops packets without an error). The call is abandoned if
+// the first text takes longer than HomeFirstTokenTimeout, if text then
+// stops for longer than HomeStallTimeout, or if the home breaker opens
+// meanwhile (the probe has decided the node is down). It returns the
+// context to call with, a function to call on each piece of text, and one
+// to call when the call ends, which names the reason for an abandoned call
+// and frees the timer.
+func (d Deps) homeWatchdog(ctx context.Context, be backend.Backend) (context.Context, func(), func(error) error) {
+	if be != d.Home {
 		return ctx, func() {}, func(err error) error { return err }
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
-	timer := time.AfterFunc(d.HomeFirstTokenTimeout, func() { cancel(errFirstTokenTimeout) })
-	return ctx, func() { timer.Stop() }, func(err error) error {
-		timer.Stop()
-		if err != nil && errors.Is(context.Cause(ctx), errFirstTokenTimeout) {
-			err = errFirstTokenTimeout
+	var started atomic.Bool
+	var timer *time.Timer
+	if d.HomeFirstTokenTimeout > 0 {
+		timer = time.AfterFunc(d.HomeFirstTokenTimeout, func() {
+			if started.Load() {
+				cancel(errHomeStalled)
+			} else {
+				cancel(errFirstTokenTimeout)
+			}
+		})
+	}
+	if d.HomeBreaker != nil {
+		lost := d.HomeBreaker.Opened()
+		go func() {
+			select {
+			case <-lost:
+				cancel(errHomeLost)
+			case <-ctx.Done():
+			}
+		}()
+	}
+	tick := func() {
+		started.Store(true)
+		if timer == nil {
+			return
+		}
+		if d.HomeStallTimeout > 0 {
+			timer.Reset(d.HomeStallTimeout)
+		} else {
+			timer.Stop()
+		}
+	}
+	done := func(err error) error {
+		if timer != nil {
+			timer.Stop()
+		}
+		if err != nil {
+			if c := context.Cause(ctx); errors.Is(c, errFirstTokenTimeout) || errors.Is(c, errHomeStalled) || errors.Is(c, errHomeLost) {
+				err = c
+			}
 		}
 		cancel(nil)
 		return err
 	}
+	return ctx, tick, done
 }
 
 // homeAllowed asks the home breaker whether a request may go home, and
@@ -340,9 +408,12 @@ func (d Deps) homeAllowed(r *http.Request) bool {
 	if d.HomeBreaker == nil {
 		return true
 	}
-	ok := d.HomeBreaker.Allow()
-	wide.Add(r.Context(), slog.String("hmg.breaker.state", d.HomeBreaker.State().String()))
-	return ok
+	// Only a closed breaker sends user requests home. The half-open trial
+	// is the probe's job: a user request as the trial would wait out the
+	// connect timeout whenever the node is still down.
+	state := d.HomeBreaker.State()
+	wide.Add(r.Context(), slog.String("hmg.breaker.state", state.String()))
+	return state == breaker.Closed
 }
 
 // homeOutcome tells the home breaker how a call to the home node went.

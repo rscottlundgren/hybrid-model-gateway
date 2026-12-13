@@ -50,6 +50,11 @@ type Config struct {
 	// prompt near the routing limit takes about a minute just to read on
 	// the home CPU, hence the generous default.
 	HomeFirstTokenTimeout time.Duration
+	// HomeStallTimeout is how long a home answer may go without sending
+	// text once it has started (HMG_HOME_STALL_TIMEOUT) before it counts
+	// as failed: a tunnel that dies mid-answer drops packets silently, so
+	// only a deadline notices.
+	HomeStallTimeout time.Duration
 	// KeysTable is the DynamoDB table of API-key hashes (HMG_KEYS_TABLE).
 	// Empty turns key checks off, for running on a laptop; the gateway
 	// warns at startup when it does.
@@ -84,6 +89,7 @@ func load(getenv func(string) string) (Config, error) {
 		HomeProbeInterval:    5 * time.Second,
 
 		HomeFirstTokenTimeout: 90 * time.Second,
+		HomeStallTimeout:      30 * time.Second,
 	}
 
 	if v := getenv("HMG_ADDR"); v != "" {
@@ -131,6 +137,7 @@ func load(getenv func(string) string) (Config, error) {
 		{"HMG_HOME_BREAKER_COOLDOWN", &cfg.HomeBreakerCoolDown},
 		{"HMG_HOME_PROBE_INTERVAL", &cfg.HomeProbeInterval},
 		{"HMG_HOME_FIRST_TOKEN_TIMEOUT", &cfg.HomeFirstTokenTimeout},
+		{"HMG_HOME_STALL_TIMEOUT", &cfg.HomeStallTimeout},
 	} {
 		if v := getenv(d.name); v != "" {
 			dur, err := time.ParseDuration(v)

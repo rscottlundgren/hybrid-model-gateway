@@ -57,7 +57,8 @@ func main() {
 
 	handler := api.NewHandler(api.Deps{Bedrock: bedrock, Home: home,
 		Route:       router.Rule{MaxHomePromptTokens: cfg.RouteMaxHomePromptTokens},
-		HomeBreaker: homeBreaker, HomeFirstTokenTimeout: cfg.HomeFirstTokenTimeout})
+		HomeBreaker: homeBreaker, HomeFirstTokenTimeout: cfg.HomeFirstTokenTimeout,
+		HomeStallTimeout: cfg.HomeStallTimeout})
 
 	// API keys (ADR-0003): checked against DynamoDB when a table is set.
 	if cfg.KeysTable != "" {

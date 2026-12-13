@@ -28,7 +28,11 @@ func LogRequests(l *slog.Logger, next http.Handler) http.Handler {
 		next.ServeHTTP(rec, r)
 
 		status := rec.status
-		if status == 0 {
+		if status == 0 && r.Context().Err() != nil {
+			// The client left before anything was written: nginx's 499
+			// ("client closed request"), not the 200 net/http would log.
+			status = StatusClientClosedRequest
+		} else if status == 0 {
 			status = http.StatusOK // nothing written: net/http sends 200
 		}
 		level := slog.LevelInfo
@@ -100,3 +104,8 @@ func (r *recorder) Flush() {
 
 // Unwrap lets http.ResponseController reach the real writer.
 func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// StatusClientClosedRequest is logged when the client went away before the
+// gateway wrote anything. It is below 500, so it doesn't count against the
+// SLO: clients also cancel on purpose (a stop button in an editor).
+const StatusClientClosedRequest = 499

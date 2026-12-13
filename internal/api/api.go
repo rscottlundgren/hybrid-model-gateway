@@ -26,6 +26,8 @@ type Deps struct {
 	// may take to produce its first text before it counts as failed (and,
 	// for hmg-auto, is retried on Bedrock). Zero means no limit.
 	HomeFirstTokenTimeout time.Duration
+	// HomeStallTimeout is how long a home answer may then go without text.
+	HomeStallTimeout time.Duration
 }
 
 // NewHandler returns the gateway's routes.

@@ -123,3 +123,25 @@ func TestReleaseFreesTheTrial(t *testing.T) {
 		t.Fatal("after Release, still half-open, and the next trial is allowed")
 	}
 }
+
+func TestOpenedSignalsEachOpening(t *testing.T) {
+	b := New(1, time.Hour)
+	first := b.Opened()
+	select {
+	case <-first:
+		t.Fatal("signalled while closed")
+	default:
+	}
+	b.Failure("down")
+	select {
+	case <-first:
+	default:
+		t.Fatal("not signalled when the breaker opened")
+	}
+	b.Success("back")
+	select {
+	case <-b.Opened():
+		t.Fatal("still signalled after the breaker closed again")
+	default:
+	}
+}

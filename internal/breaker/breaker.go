@@ -61,6 +61,12 @@ type Breaker struct {
 	failures int
 	openedAt time.Time
 	trial    bool // a half-open trial is in flight
+
+	// lost is closed when the breaker opens, so calls in flight can give
+	// up at once instead of waiting on a dependency known to be down; a
+	// new one is made when the breaker closes again.
+	lost       chan struct{}
+	lostClosed bool
 }
 
 // New returns a closed breaker.
@@ -152,12 +158,36 @@ func (b *Breaker) tick() *Transition {
 	return nil
 }
 
+// Opened returns a channel that is closed when the breaker next opens (or
+// already is, while it isn't closed). A call to the dependency can select
+// on it to abandon the wait when the breaker decides the dependency is
+// down.
+func (b *Breaker) Opened() <-chan struct{} {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.lost == nil {
+		b.lost = make(chan struct{})
+	}
+	return b.lost
+}
+
 // set changes state. Call with the lock held.
 func (b *Breaker) set(s State, reason string) *Transition {
 	t := &Transition{From: b.state, To: s, Reason: reason, Failures: b.failures}
 	b.state = s
-	if s == Open {
+	if b.lost == nil {
+		b.lost = make(chan struct{})
+	}
+	switch {
+	case s == Open:
 		b.openedAt = b.now()
+		if !b.lostClosed {
+			close(b.lost)
+			b.lostClosed = true
+		}
+	case s == Closed && b.lostClosed:
+		b.lost = make(chan struct{})
+		b.lostClosed = false
 	}
 	return t
 }

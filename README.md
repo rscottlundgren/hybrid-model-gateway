@@ -84,6 +84,7 @@ is invalid, naming it.
 | `HMG_HOME_BREAKER_COOLDOWN` | `15s` | How long the breaker stays open before a trial |
 | `HMG_HOME_PROBE_INTERVAL` | `5s` | How often the gateway probes the home node |
 | `HMG_HOME_FIRST_TOKEN_TIMEOUT` | `90s` | How long a home answer may take to start before it counts as failed |
+| `HMG_HOME_STALL_TIMEOUT` | `30s` | How long a started home answer may go without text before it counts as failed |
 | `HMG_KEYS_TABLE` | (none) | DynamoDB table of API-key hashes ([ADR-0003](docs/adr/0003-gateway-issued-api-keys-in-dynamodb.md)); empty turns key checks off, with a warning |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | (none) | Where to send traces over OTLP/HTTP; empty records spans without exporting them |
 | `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` | | Standard OpenTelemetry resource settings |
