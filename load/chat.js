@@ -8,8 +8,12 @@
 //                    stopped: the pinned requests get 503s, far past the
 //                    SLO's fast-burn threshold, so the fast-burn alert
 //                    fires and emails (ADR-0008).
+//   SCENARIO=gameday 16 minutes at 6 requests a minute to hmg-auto, while
+//                    the FIS experiment cuts the tunnel (issue #6): every
+//                    request should succeed, from home before and after,
+//                    from Bedrock during.
 //
-// Bedrock traffic stays at 6 a minute in both: this account's Bedrock
+// Bedrock traffic stays at 6 a minute in all three: this account's Bedrock
 // quota for Haiku 4.5 is 10 requests a minute (found by the first steady
 // run, which sent 18 and had 43 throttled).
 //
@@ -42,6 +46,17 @@ const scenarios = {
       maxVUs: 20,
     },
   },
+  gameday: {
+    gameday: {
+      executor: "constant-arrival-rate",
+      exec: "gameday",
+      rate: 6,
+      timeUnit: "1m",
+      duration: "16m",
+      preAllocatedVUs: 3,
+      maxVUs: 10,
+    },
+  },
   burn: {
     pinned_home: {
       executor: "constant-arrival-rate",
@@ -69,7 +84,9 @@ export const options = {
   thresholds:
     scenario === "steady"
       ? { http_req_failed: ["rate<0.01"], http_req_duration: ["p(95)<5000"] }
-      : {},
+      : scenario === "gameday"
+        ? { http_req_failed: ["rate==0"] }
+        : {},
   summaryTrendStats: ["avg", "p(50)", "p(95)", "max"],
 };
 
@@ -108,6 +125,10 @@ export function steady() {
 
 export function pinnedHome() {
   chat("hmg-home", "hmg-home");
+}
+
+export function gameday() {
+  chat("hmg-auto", "hmg-auto");
 }
 
 export function bedrock() {
