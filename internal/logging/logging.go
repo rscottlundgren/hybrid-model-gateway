@@ -15,6 +15,8 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 // The two OpenTelemetry levels slog does not name.
@@ -86,13 +88,27 @@ func replaceAttr(groups []string, a slog.Attr) slog.Attr {
 }
 
 // otelHandler adds severity_number, which ReplaceAttr cannot do because it
-// turns one attribute into one attribute.
+// turns one attribute into one attribute, and the trace and span IDs of the
+// request a line was logged for, so every line of a request (a backend
+// error, say) can be found from its trace ID, not only its main event.
 type otelHandler struct{ slog.Handler }
 
 func (h otelHandler) Handle(ctx context.Context, r slog.Record) error {
 	_, n := severity(r.Level)
 	r.AddAttrs(slog.Int("severity_number", n))
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() && !hasAttr(r, "trace_id") {
+		r.AddAttrs(slog.String("trace_id", sc.TraceID().String()), slog.String("span_id", sc.SpanID().String()))
+	}
 	return h.Handler.Handle(ctx, r)
+}
+
+func hasAttr(r slog.Record, key string) bool {
+	found := false
+	r.Attrs(func(a slog.Attr) bool {
+		found = a.Key == key
+		return !found
+	})
+	return found
 }
 
 func (h otelHandler) WithAttrs(as []slog.Attr) slog.Handler {

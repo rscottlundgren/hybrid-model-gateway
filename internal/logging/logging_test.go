@@ -2,10 +2,14 @@ package logging
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"regexp"
+	"strings"
 	"testing"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 func TestParseLevel(t *testing.T) {
@@ -83,5 +87,28 @@ func TestMinimumLevel(t *testing.T) {
 	l.Debug("hidden")
 	if buf.Len() != 0 {
 		t.Errorf("DEBUG written at minimum INFO: %s", buf.String())
+	}
+}
+
+func TestLinesCarryTheRequestsTraceID(t *testing.T) {
+	var buf bytes.Buffer
+	l := New(&buf, slog.LevelInfo)
+	tid, _ := trace.TraceIDFromHex("0959a4b1aef5200f89aa0ba41ee847ff")
+	sid, _ := trace.SpanIDFromHex("5b18520249f06067")
+	ctx := trace.ContextWithSpanContext(context.Background(),
+		trace.NewSpanContext(trace.SpanContextConfig{TraceID: tid, SpanID: sid, TraceFlags: trace.FlagsSampled}))
+	l.ErrorContext(ctx, "backend failed", "event.name", "gen_ai.backend.error")
+	var ev map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &ev); err != nil {
+		t.Fatal(err)
+	}
+	if ev["trace_id"] != tid.String() || ev["span_id"] != sid.String() {
+		t.Errorf("trace_id = %v, span_id = %v; want the request's", ev["trace_id"], ev["span_id"])
+	}
+
+	buf.Reset()
+	l.Info("no request") // no span: no IDs
+	if strings.Contains(buf.String(), "trace_id") {
+		t.Errorf("a line outside a request got a trace_id: %s", buf.String())
 	}
 }

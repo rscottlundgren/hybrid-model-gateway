@@ -1,0 +1,542 @@
+{
+  "uid": "hmg-explorer",
+  "title": "Request explorer",
+  "description": "Search requests and open one: its log lines and its trace. Login only; never shared publicly.",
+  "tags": [
+    "hybrid-model-gateway"
+  ],
+  "timezone": "browser",
+  "editable": false,
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "refresh": "",
+  "schemaVersion": 41,
+  "templating": {
+    "list": [
+      {
+        "name": "search",
+        "label": "Search",
+        "type": "textbox",
+        "query": ".",
+        "current": {
+          "text": ".",
+          "value": "."
+        }
+      },
+      {
+        "name": "outcome",
+        "label": "Outcome",
+        "type": "custom",
+        "query": "served : hmg.outcome...served,rerouted : hmg.outcome...rerouted,recovered : hmg.outcome...recovered,failed : hmg.outcome...failed,refused : hmg.outcome...refused,client_left : hmg.outcome...client_left",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "trace",
+        "label": "trace_id",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      },
+      {
+        "name": "xray",
+        "label": "X-Ray ID",
+        "type": "textbox",
+        "query": "",
+        "hide": 2,
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**Request explorer.** Search any word in a request's event (a key owner, a backend, a route, a path, a client) \u2014 `.` means everything \u2014 and filter by outcome. **Click a trace_id** to see that request's own log lines and its trace. Traces are sampled (every error, every request over 10 s, a fifth of the rest), so not every request has one."
+      }
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "Requests (newest first, up to 200)",
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 24,
+        "h": 11
+      },
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "cloudwatch"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Logs",
+          "queryLanguage": "CWLI",
+          "region": "default",
+          "logGroupNames": [
+            "/hybrid-model-gateway/gateway"
+          ],
+          "expression": "filter main and `url.path` != \"/healthz\" and @message like /${search}/ and @message like /${outcome:pipe}/ | fields @timestamp, `hmg.outcome` as outcome, `hmg.explanation` as explanation, `hmg.backend` as backend, duration_ms as ms, `hmg.api_key.owner` as key_owner, trace_id, concat(\"1-\", substr(trace_id, 0, 8), \"-\", substr(trace_id, 8)) as xray_id | sort @timestamp desc | limit 200"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "inspect": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "@ptr"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "outcome"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "served": {
+                        "color": "green",
+                        "text": "served"
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "rerouted": {
+                        "color": "blue",
+                        "text": "rerouted"
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "recovered": {
+                        "color": "yellow",
+                        "text": "recovered"
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "failed": {
+                        "color": "red",
+                        "text": "failed"
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "refused": {
+                        "color": "purple",
+                        "text": "refused"
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "client_left": {
+                        "color": "orange",
+                        "text": "client_left"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "xray_id"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "@timestamp"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ms"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "backend"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "key_owner"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "trace_id"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 270
+              },
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open this request",
+                    "url": "/d/hmg-explorer/request-explorer?var-trace=${__value.raw}&var-xray=${__data.fields.xray_id}&${search:queryparam}&${outcome:queryparam}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 3,
+      "type": "table",
+      "title": "This request: every log line with its trace ID",
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "cloudwatch"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Logs",
+          "queryLanguage": "CWLI",
+          "region": "default",
+          "logGroupNames": [
+            "/hybrid-model-gateway/gateway"
+          ],
+          "expression": "filter trace_id = \"${trace}\" | fields @timestamp, message, `event.name` as event, `hmg.outcome` as outcome, `hmg.explanation` as explanation, `hmg.route.home_error` as home_error, `error.message` as error | sort @timestamp asc"
+        }
+      ],
+      "description": "The main event plus anything else the gateway logged while handling this request (a backend error, for example).",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "inspect": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "@ptr"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "outcome"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "served": {
+                        "color": "green",
+                        "text": "served"
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "rerouted": {
+                        "color": "blue",
+                        "text": "rerouted"
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "recovered": {
+                        "color": "yellow",
+                        "text": "recovered"
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "failed": {
+                        "color": "red",
+                        "text": "failed"
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "refused": {
+                        "color": "purple",
+                        "text": "refused"
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "client_left": {
+                        "color": "orange",
+                        "text": "client_left"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "@timestamp"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 4,
+      "type": "traces",
+      "title": "This request: its trace (X-Ray)",
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 24,
+        "h": 12
+      },
+      "datasource": {
+        "type": "grafana-x-ray-datasource",
+        "uid": "xray"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-x-ray-datasource",
+            "uid": "xray"
+          },
+          "queryType": "getTrace",
+          "query": "${xray}",
+          "region": "default"
+        }
+      ],
+      "description": "The spans the gateway recorded for this request, if the collector kept its trace."
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Home breaker changes in this time range",
+      "gridPos": {
+        "x": 0,
+        "y": 33,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "cloudwatch",
+        "uid": "cloudwatch"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "cloudwatch",
+            "uid": "cloudwatch"
+          },
+          "queryMode": "Logs",
+          "queryLanguage": "CWLI",
+          "region": "default",
+          "logGroupNames": [
+            "/hybrid-model-gateway/gateway"
+          ],
+          "expression": "filter `event.name` = \"hmg.breaker.transition\" | fields @timestamp, `hmg.breaker.from` as from_state, `hmg.breaker.to` as to_state, `hmg.breaker.reason` as why | sort @timestamp desc | limit 50"
+        }
+      ],
+      "description": "The breaker isn't tied to one request; these are its changes around the time range shown.",
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "@ptr"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "@timestamp"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    }
+  ]
+}
