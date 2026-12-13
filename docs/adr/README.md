@@ -41,3 +41,4 @@ itself.
 | [0010](0010-dotted-field-names-become-underscores.md) | Turn dots in field names into underscores in the history tables | Accepted |
 | [0011](0011-store-the-history-as-parquet.md) | Store the request history as Parquet, converted by Firehose against a Glue schema | Accepted |
 | [0012](0012-partition-projection-not-crawlers.md) | Find the history's partitions with Athena partition projection, not a Glue crawler | Accepted |
+| [0013](0013-game-days-with-fis-and-a-probe-owned-trial.md) | Test failover with FIS game days, and leave the breaker's half-open trial to the probe | Accepted |

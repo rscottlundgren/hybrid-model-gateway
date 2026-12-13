@@ -1,6 +1,6 @@
 # ADR-0004: Detect home-node failure with a circuit breaker in the gateway, not Route 53 health checks
 
-- **Status:** Accepted
+- **Status:** Accepted (half-open trial amended by ADR-0013)
 - **Date:** 2026-11-17
 - **Related:** ADR-0005 (the router)
 
@@ -83,6 +83,11 @@ outage drill on 2026-12-12 tripped the alarm and its email (ADR-0008).
   consecutive minutes" rather than "time spent open", because while the
   node is down the breaker reopens after every failed trial. It notifies;
   it does not route.
+
+**Amended by ADR-0013** after the FIS game days: the half-open trial is now
+the probe's alone (user requests go home only while the breaker is
+closed), and every home call is abandoned when the breaker opens or the
+answer stalls.
 
 [^release-it]: M. T. Nygard, *Release It! Design and Deploy
     Production-Ready Software*, 2nd ed. Pragmatic Bookshelf, 2018.

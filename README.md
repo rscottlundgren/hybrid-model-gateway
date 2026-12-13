@@ -131,6 +131,12 @@ Deploying, with AWS credentials for the project's account:
   any query against the `requests` table. Field names there have
   underscores for dots (`url.path` is `url_path`).
 - **Load:** `HMG_API_KEY=... k6 run -e SCENARIO=steady load/chat.js`.
+- **Game day:** `aws fis start-experiment --experiment-template-id
+  $(terraform -chdir=infra output -raw fis_template_id)` cuts the tunnel for
+  five minutes (ADR-0013); run it with
+  `HMG_API_KEY=... k6 run -e SCENARIO=gameday load/chat.js`, whose threshold
+  is zero failed requests. Expect the home-node-down email and its
+  all-clear.
 - **Known limit:** the AWS account's Bedrock quota for Claude Haiku 4.5 is
   10 requests a minute, which is also the failover capacity while the home
   node is down.
