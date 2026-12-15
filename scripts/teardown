@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# teardown: removes everything this project runs in AWS (issue #3, T11).
+#
+#   AWS_PROFILE=<project profile> scripts/teardown
+#
+# 1. empties the ECR repository (Terraform won't delete one holding images);
+# 2. deregisters the home node from Systems Manager and returns hybrid nodes
+#    to the standard tier (both live outside the stack; see infra/home.tf);
+# 3. makes a destroy plan, shows it, and applies that plan only if you say so;
+# 4. lists anything still tagged with the project, and what's left by hand.
+#
+# It asks before each step that deletes. The state bucket (infra/bootstrap)
+# is kept: it has prevent_destroy, and it holds the record of what existed.
+# Nothing printed here includes the account ID.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+project=hybrid-model-gateway
+: "${AWS_PROFILE:?set AWS_PROFILE to the profile for the project account}"
+aws() { command aws "$@"; }
+mask() { sed -E 's/:[0-9]{12}:/:<account>:/g'; }
+confirm() { local a; read -r -p "$1 [type yes] " a; [[ $a == yes ]]; }
+
+echo "This destroys the $project stack in the account behind AWS_PROFILE=$AWS_PROFILE."
+read -r -p "Type the project name to go on: " answer
+[[ $answer == "$project" ]] || { echo "stopped; nothing changed"; exit 1; }
+
+# 1. ECR ---------------------------------------------------------------------
+repo=$project/gateway
+ids=$(aws ecr list-images --repository-name "$repo" --query 'imageIds' --output json 2>/dev/null || echo '[]')
+count=$(jq length <<<"$ids")
+if (( count > 0 )) && confirm "Delete the $count images in ECR $repo?"; then
+  # batch-delete-image takes up to 100 at a time; the lifecycle policy keeps 10.
+  jq -c '_nwise(100)' <<<"$ids" | while read -r batch; do
+    aws ecr batch-delete-image --repository-name "$repo" --image-ids "$batch" >/dev/null
+  done
+  echo "ECR emptied."
+fi
+
+# 2. The home node in Systems Manager ------------------------------------------
+nodes=$(aws ssm describe-instance-information --filters Key=IamRole,Values=hmg-home-ssm \
+  --query 'InstanceInformationList[].InstanceId' --output text)
+if [[ -n $nodes ]] && confirm "Deregister the home node ($nodes) from Systems Manager?"; then
+  for id in $nodes; do aws ssm deregister-managed-instance --instance-id "$id"; done
+  echo "Home node deregistered. On the node: sudo systemctl disable --now amazon-ssm-agent wg-quick@wg0"
+fi
+tier=$(aws ssm get-service-setting --setting-id /ssm/managed-instance/activation-tier \
+  --query 'ServiceSetting.SettingValue' --output text)
+if [[ $tier == advanced ]] && confirm "Return hybrid nodes to the standard tier (stops the advanced-tier charge)?"; then
+  aws ssm reset-service-setting --setting-id /ssm/managed-instance/activation-tier >/dev/null
+  echo "Tier reset to standard."
+fi
+
+# 3. Terraform -----------------------------------------------------------------
+terraform -chdir=infra plan -destroy -input=false -out=tfplan-destroy
+if confirm "Apply this destroy plan?"; then
+  terraform -chdir=infra apply -input=false tfplan-destroy
+fi
+rm -f infra/tfplan-destroy
+
+# 4. What's left ---------------------------------------------------------------
+echo
+echo "Still tagged Project=$project (deleted resources can linger here for a while):"
+aws resourcegroupstaggingapi get-resources --tag-filters "Key=Project,Values=$project" \
+  --query 'ResourceTagMappingList[].ResourceARN' --output text | tr '\t' '\n' | mask | sed 's/^/  /'
+echo "Log groups left (Container Insights makes its own):"
+for prefix in "/$project" "/aws/ecs/containerinsights/$project"; do
+  aws logs describe-log-groups --log-group-name-prefix "$prefix" \
+    --query 'logGroups[].logGroupName' --output text | tr '\t' '\n' | sed '/^$/d; s/^/  /'
+done
+
+cat <<'EOF'
+
+By hand, outside AWS:
+  - delete the editor key: ~/.continue/.env, and the hmg provider in local Zed settings
+  - remove the hmg API keys from 1Password (they stopped working with DynamoDB)
+  - the public Grafana links went with Grafana; take them out of anything still pointing at them
+  - later, if nothing will be rebuilt: empty and delete the state bucket from infra/bootstrap
+EOF

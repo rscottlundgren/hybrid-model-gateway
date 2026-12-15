@@ -2,7 +2,7 @@
 
 BIN := bin/gateway
 
-.PHONY: help run run-pretty test vet ci build image clean infra-check infra-bootstrap infra-init infra-plan infra-apply
+.PHONY: help run run-pretty test vet ci build image clean infra-check infra-bootstrap infra-init infra-plan infra-apply infra-down
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
@@ -66,3 +66,6 @@ infra-plan: ## Show what infra-apply would change
 infra-apply: ## Apply the plan made by infra-plan
 	$(TF) apply -input=false tfplan
 	rm -f infra/tfplan
+
+infra-down: ## Tear everything down, asking before each step (scripts/teardown)
+	scripts/teardown

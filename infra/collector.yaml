@@ -41,7 +41,7 @@ processors:
       - name: errors
         type: status_code
         status_code: { status_codes: [ERROR] }
-      # Every request sent with scripts/ask (hmg-ask) is kept, so its
+      # Every request sent with hmg-ask (cmd/hmg-ask) is kept, so its
       # full path from the laptop can always be looked up (issue #8).
       - name: hmg-ask
         type: string_attribute
