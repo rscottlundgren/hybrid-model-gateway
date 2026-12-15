@@ -3,6 +3,7 @@
 
 # Terraform
 .terraform/
+.terraform-check/
 *.tfstate
 *.tfstate.*
 *.tfplan
@@ -41,3 +42,8 @@ inventory/hosts.local*
 .idea/
 .vscode/
 *.swp
+
+# Terraform backend settings, written by `make infra-bootstrap`: they name
+# the state bucket.
+infra/backend.hcl
+infra/tfplan

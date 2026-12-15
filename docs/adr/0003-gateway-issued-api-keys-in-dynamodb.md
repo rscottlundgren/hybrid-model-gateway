@@ -1,6 +1,6 @@
 # ADR-0003: Authenticate with gateway-issued API keys stored in DynamoDB, not Cognito
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-17
 - **Related:** ADR-0002 (front door)
 
@@ -56,6 +56,21 @@ The gateway issues and checks its own API keys:
   browser sessions, not bearer keys from a CLI.
 - **One shared key in Secrets Manager.** Rejected: no per-key attribution,
   and revoking it locks out every client.
+
+## Outcome (2026-12-12)
+
+Built as decided (B10), with two differences:
+
+- **No token budgets yet.** A record holds the hash, a public ID, the owner,
+  the creation time and a disabled flag (`internal/keys/keys.go`). Budgets
+  were deferred; the main event carries the key ID and token counts, so
+  usage per key is already queryable (`requests-by-api-key`).
+- **Revocation takes up to a minute**, the cache lifetime for known keys
+  (unknown keys are cached for 10 s). Proven live: a revoked demo key was
+  refused 62 s later.
+
+Missing, malformed, unknown and revoked keys get an OpenAI-style 401; a
+failure to read the table gets 503, because the key may be fine.
 
 [^usage-plans]: AWS, "Usage plans and API keys for REST APIs in API
     Gateway."

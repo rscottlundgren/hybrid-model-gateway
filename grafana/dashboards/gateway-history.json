@@ -1,0 +1,355 @@
+{
+  "uid": "hmg-history",
+  "title": "Gateway: history",
+  "description": "Every request since the gateway went live, from the Parquet history in Athena (ADRs 0009 to 0012).",
+  "tags": [
+    "hybrid-model-gateway"
+  ],
+  "timezone": "browser",
+  "editable": false,
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "refresh": "",
+  "schemaVersion": 41,
+  "panels": [
+    {
+      "id": 1,
+      "title": "The whole history: answered, at home, spent, saved",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "athena"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "athena"
+          },
+          "format": 1,
+          "rawSQL": "SELECT count(*) AS answered, round(100.0 * count_if(hmg_backend = 'home') / count(*), 1) AS home_pct, CAST(sum(CASE WHEN hmg_backend = 'bedrock' THEN (gen_ai_usage_input_tokens * 1.0 + gen_ai_usage_output_tokens * 5.0) / 1e6 ELSE 0 END) AS DOUBLE) AS spent_on_bedrock_usd, CAST(sum(CASE WHEN hmg_backend = 'home' THEN (gen_ai_usage_input_tokens * 1.0 + gen_ai_usage_output_tokens * 5.0) / 1e6 ELSE 0 END) AS DOUBLE) AS saved_by_home_usd FROM requests WHERE url_path = '/v1/chat/completions' AND http_response_status_code = 200 AND gen_ai_usage_input_tokens IS NOT NULL",
+          "connectionArgs": {
+            "region": "__default",
+            "catalog": "__default",
+            "database": "__default"
+          }
+        }
+      ],
+      "description": "Every successful chat completion since the gateway went live (Athena over the Parquet history). Cost at Claude Haiku 4.5 list price ($1 / $5 per million tokens); home rows priced as if Bedrock had answered.",
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 4
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "answered"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "home_pct"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "displayName",
+                "value": "answered at home"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "spent_on_bedrock_usd"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "displayName",
+                "value": "spent on Bedrock"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "saved_by_home_usd"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "displayName",
+                "value": "saved by home"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Requests per 15 minutes by outcome",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "athena"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "athena"
+          },
+          "format": 1,
+          "rawSQL": "SELECT from_unixtime(floor(to_unixtime(from_iso8601_timestamp(\"timestamp\")) / 900) * 900) AS time, count_if(http_response_status_code = 200 AND hmg_backend = 'home') AS home, count_if(http_response_status_code = 200 AND hmg_backend = 'bedrock') AS bedrock, count_if(http_response_status_code >= 500) AS failed FROM requests WHERE url_path = '/v1/chat/completions' GROUP BY 1 ORDER BY 1",
+          "connectionArgs": {
+            "region": "__default",
+            "catalog": "__default",
+            "database": "__default"
+          }
+        }
+      ],
+      "description": "The failover drill, the load tests, the burn test and the game days, 15 minutes at a time.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "stacking": {
+              "mode": "normal"
+            },
+            "fillOpacity": 80
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "home"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "bedrock"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "failed"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "title": "Cost by route (at Bedrock prices)",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "athena"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "athena"
+          },
+          "format": 1,
+          "rawSQL": "SELECT hmg_backend AS backend, coalesce(hmg_route_reason, '-') AS route, count(*) AS requests, sum(gen_ai_usage_input_tokens) AS tokens_in, sum(gen_ai_usage_output_tokens) AS tokens_out, CAST(sum((gen_ai_usage_input_tokens * 1.0 + gen_ai_usage_output_tokens * 5.0) / 1e6) AS DOUBLE) AS usd FROM requests WHERE url_path = '/v1/chat/completions' AND http_response_status_code = 200 AND gen_ai_usage_input_tokens IS NOT NULL GROUP BY 1, 2 ORDER BY usd DESC",
+          "connectionArgs": {
+            "region": "__default",
+            "catalog": "__default",
+            "database": "__default"
+          }
+        }
+      ],
+      "description": "Home rows show what answering at home saved.",
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "usd"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 4
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "title": "Who else came knocking (refused for their key)",
+      "type": "table",
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "athena"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "athena"
+          },
+          "format": 1,
+          "rawSQL": "SELECT url_path AS path, substr(user_agent_original, 1, 40) AS client, count(*) AS requests FROM requests WHERE hmg_auth_result IN ('missing', 'invalid', 'revoked') AND url_path NOT LIKE '/v1/%' GROUP BY 1, 2 ORDER BY requests DESC LIMIT 20",
+          "connectionArgs": {
+            "region": "__default",
+            "catalog": "__default",
+            "database": "__default"
+          }
+        }
+      ],
+      "description": "Requests without a valid key to paths the gateway doesn't serve: the internet's scanners.",
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "title": "Home model speed (tokens per second, hourly)",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "athena"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "athena"
+          },
+          "format": 1,
+          "rawSQL": "SELECT date_trunc('hour', from_iso8601_timestamp(\"timestamp\")) AS time, avg(hmg_ollama_generation_tokens_per_s) AS generation, avg(hmg_ollama_prompt_tokens_per_s) AS prompt_reading FROM requests WHERE hmg_backend = 'home' AND hmg_ollama_generation_tokens_per_s IS NOT NULL GROUP BY 1 ORDER BY 1",
+          "connectionArgs": {
+            "region": "__default",
+            "catalog": "__default",
+            "database": "__default"
+          }
+        }
+      ],
+      "description": "Qwen3-Coder 30B on the ThinkCentre's CPU, from Ollama's own timings on each request.",
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    }
+  ]
+}

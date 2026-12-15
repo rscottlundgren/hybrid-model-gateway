@@ -1,0 +1,31 @@
+# A collector on the laptop for hmg-ask (issue #8): receives its spans over
+# OTLP on localhost:4318 and sends them to X-Ray with the laptop's AWS
+# credentials. No sampling: every hmg-ask trace is wanted. Started by
+# scripts/ask-collector.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 1s
+
+exporters:
+  awsxray:
+    region: ${env:AWS_REGION}
+    indexed_attributes:
+      - gen_ai.request.model
+      - hmg.backend
+      - hmg.route.reason
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [awsxray]
+  telemetry:
+    logs:
+      level: warn

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# push-grafana: builds the Grafana image (grafana/) for arm64 and pushes it
+# to ECR, tagged with the git tree hash of grafana/, so the tag changes only
+# when that directory does. Refuses uncommitted changes there. Prints the tag.
+# Uses the caller's AWS credentials (AWS_PROFILE, AWS_REGION).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+[[ -z $(git status --porcelain -- grafana) ]] ||
+  { echo "commit your changes to grafana/ first: the image tag is its tree hash" >&2; exit 1; }
+tag=$(git rev-parse --short=12 HEAD:grafana)
+repo=$(terraform -chdir=infra output -raw grafana_repository_url)
+registry=${repo%%/*}
+
+command aws ecr get-login-password | docker login --username AWS --password-stdin "$registry" >/dev/null
+if command aws ecr describe-images --repository-name "${repo#*/}" --image-ids imageTag="$tag" >/dev/null 2>&1; then
+  echo "already pushed: $tag" >&2
+else
+  docker buildx build --platform linux/arm64 --provenance=false -t "$repo:$tag" --push grafana >&2
+fi
+echo "$tag"

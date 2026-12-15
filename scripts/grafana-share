@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# grafana-share: makes the provisioned dashboards viewable without a login,
+# as Grafana "shared dashboards", and prints their public links. Safe to run
+# again: existing links are kept. A shared dashboard runs only its own
+# panels' saved queries, with the time range fixed; visitors can't send
+# queries of their own (ADR-0014). Grafana stores the links in its database
+# on EFS, so they survive restarts; after a rebuild of the stack, run this
+# again.
+#
+# Uses the admin password from Secrets Manager (caller's AWS_PROFILE).
+set -euo pipefail
+G=https://grafana.hmg.studioelif.dev
+pw=$(command aws secretsmanager get-secret-value --secret-id hybrid-model-gateway/grafana-admin \
+  --query SecretString --output text)
+api() { curl -sf -u "admin:$pw" -H 'Content-Type: application/json' "$@"; }
+
+for uid in hmg-live hmg-history; do
+  # 404 (no link yet) still returns JSON, just without an accessToken.
+  token=$(curl -s -u "admin:$pw" "$G/api/dashboards/uid/$uid/public-dashboards" | jq -r '.accessToken // empty')
+  if [[ -z $token ]]; then
+    token=$(api -X POST "$G/api/dashboards/uid/$uid/public-dashboards" \
+      -d '{"isEnabled": true, "share": "public", "timeSelectionEnabled": false, "annotationsEnabled": false}' |
+      jq -r .accessToken)
+  fi
+  echo "$uid  $G/public-dashboards/$token"
+done

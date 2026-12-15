@@ -1,0 +1,38 @@
+# Grafana's data sources (issue #7, ADR-0014), loaded at startup. All three
+# use the task's IAM role (authType default), which may only read: no keys
+# anywhere. Not editable in the UI.
+apiVersion: 1
+
+datasources:
+  # Metrics (SLO, breaker, home node) and Logs Insights over the gateway's
+  # log groups.
+  - name: CloudWatch
+    uid: cloudwatch
+    type: cloudwatch
+    isDefault: true
+    editable: false
+    jsonData:
+      authType: default
+      defaultRegion: us-east-1
+      customMetricsNamespaces: HybridModelGateway,HybridModelGateway/Home
+
+  # The request history: SQL over the Parquet in S3 (ADRs 0009 to 0012).
+  - name: Athena
+    uid: athena
+    type: grafana-athena-datasource
+    editable: false
+    jsonData:
+      authType: default
+      defaultRegion: us-east-1
+      catalog: AwsDataCatalog
+      database: hybrid_model_gateway
+      workgroup: hybrid-model-gateway
+
+  # Sampled traces from the ADOT collector (ADR-0008).
+  - name: X-Ray
+    uid: xray
+    type: grafana-x-ray-datasource
+    editable: false
+    jsonData:
+      authType: default
+      defaultRegion: us-east-1

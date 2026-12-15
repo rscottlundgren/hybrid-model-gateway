@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# ask-collector up|down
+#
+# Runs the ADOT collector in Docker on this machine for hmg-ask, listening
+# on localhost:4318, with short-lived credentials exported from your AWS
+# login (AWS_PROFILE). They expire with the login session; run `up` again
+# after logging in.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+name=hmg-ask-collector
+case ${1:-up} in
+up)
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  creds=$(command aws configure export-credentials --format env-no-export)
+  env_args=()
+  while IFS= read -r line; do env_args+=(-e "$line"); done <<<"$creds"
+  docker run -d --name "$name" -p 127.0.0.1:4318:4318 \
+    -e AWS_REGION="${AWS_REGION:-us-east-1}" "${env_args[@]}" \
+    -v "$PWD/local/ask-collector.yaml:/etc/ask-collector.yaml:ro" \
+    public.ecr.aws/aws-observability/aws-otel-collector:v0.51.0 --config /etc/ask-collector.yaml >/dev/null
+  echo "collector up on localhost:4318"
+  ;;
+down)
+  docker rm -f "$name" >/dev/null && echo "collector down"
+  ;;
+*) echo "usage: ask-collector up|down" >&2; exit 2 ;;
+esac

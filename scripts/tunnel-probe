@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# tunnel-probe: runs the tunnel-probe task in a private subnet and prints
+# what it saw. Proves VPC route -> relay -> WireGuard -> home node -> Ollama.
+# Uses the caller's AWS credentials (AWS_PROFILE, AWS_REGION).
+set -euo pipefail
+tf() { terraform -chdir="$(dirname "$0")/../infra" output -raw "$1"; }
+project=hybrid-model-gateway
+subnet=$(terraform -chdir="$(dirname "$0")/../infra" output -json private_subnet_ids | jq -r '.[0]')
+sg=$(aws ec2 describe-security-groups --filters Name=group-name,Values=$project-tasks --query 'SecurityGroups[0].GroupId' --output text)
+
+task=$(aws ecs run-task --cluster $project --task-definition $project-tunnel-probe --launch-type FARGATE \
+  --network-configuration "awsvpcConfiguration={subnets=[$subnet],securityGroups=[$sg],assignPublicIp=DISABLED}" \
+  --query 'tasks[0].taskArn' --output text)
+echo "probe task started in a private subnet; waiting for it to finish..."
+aws ecs wait tasks-stopped --cluster $project --tasks "$task"
+
+code=$(aws ecs describe-tasks --cluster $project --tasks "$task" --query 'tasks[0].containers[0].exitCode' --output text)
+aws logs get-log-events --log-group-name /$project/ecs --log-stream-name "probe/probe/${task##*/}" \
+  --query 'events[].message' --output text | tr '\t' '\n'
+echo "exit code: $code"
+[[ $code == 0 ]]

@@ -1,6 +1,6 @@
 # ADR-0005: Build a small Go router rather than adopt LiteLLM or Agent Router
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-17
 - **Related:** ADR-0002, ADR-0003, ADR-0004
 
@@ -59,6 +59,22 @@ user interface.
   Worth revisiting if the platform moves to EKS.
 - **No router: Bedrock only, or the home model only.** Rejected: routing
   between them is the point of the project.
+
+## Outcome (2026-12-12)
+
+The decision held: a small Go router, about 2,900 lines plus as many again in tests, does
+routing, the breaker, keys and telemetry, with no framework. Differences
+from the plan:
+
+- **Home requests use Ollama's native `/api/chat`**, not its
+  OpenAI-compatible API: the native API reports load, prompt and generation
+  timings, which go on the wide event and the span.
+- **`/v1/completions` (fill-in-the-middle) is not implemented.** Chat
+  completions and models are. Editor autocomplete needs it; chat, edit and
+  agent features don't.
+- Routing estimates tokens as characters / 4 plus 4 per message, and sends
+  prompts up to 2,000 estimated tokens home (the home model's context is
+  4,096).
 
 [^litellm]: LiteLLM, "What is an AI gateway?"
     <https://www.litellm.ai/blog/what-is-an-ai-gateway>

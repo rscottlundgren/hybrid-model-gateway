@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# insights NAME [HOURS]: runs a saved Logs Insights query
+# (hybrid-model-gateway/NAME, defined in infra/queries.tf) over the last
+# HOURS hours (default 24) and prints the result as a table. With no NAME,
+# lists the saved queries. Uses the caller's AWS credentials.
+set -euo pipefail
+prefix=hybrid-model-gateway
+if [[ $# -eq 0 ]]; then
+  aws logs describe-query-definitions --query-definition-name-prefix $prefix \
+    --query 'queryDefinitions[].name' --output text | tr '\t' '\n' | sed "s|^$prefix/||" | sort
+  exit
+fi
+name=$1 hours=${2:-24}
+q=$(aws logs describe-query-definitions --query-definition-name-prefix "$prefix/$name" \
+  --query "queryDefinitions[?name=='$prefix/$name'] | [0].queryString" --output text)
+[[ $q != None ]] || { echo "no saved query named $name" >&2; exit 1; }
+end=$(date +%s)
+id=$(aws logs start-query --log-group-name "/$prefix/gateway" --start-time $((end - hours * 3600)) \
+  --end-time "$end" --query-string "$q" --query queryId --output text)
+while :; do
+  out=$(aws logs get-query-results --query-id "$id" --output json)
+  case $(jq -r .status <<<"$out") in Complete) break ;; Failed | Cancelled | Timeout) echo "query $(jq -r .status <<<"$out")" >&2; exit 1 ;; esac
+  sleep 1
+done
+jq -r '[.results[] | map(select(.field | startswith("@ptr") | not)) | map({(.field): .value}) | add] as $rows
+  | if ($rows | length) == 0 then "(no rows)" else
+    ($rows | map(keys_unsorted) | add | unique) as $cols
+    | ($cols | @tsv), ($rows[] | [.[$cols[]] // "-"] | @tsv) end' <<<"$out" | column -t -s $'\t'
