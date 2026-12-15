@@ -1,6 +1,6 @@
 # ADR-0001: Keep the gateway in its own repository, private until graded
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0006 (the repository goes public for submission)
 - **Date:** 2026-11-17
 - **Related:** CSCI E-90 final project proposal (in the private
   `academic-coursework` repository)

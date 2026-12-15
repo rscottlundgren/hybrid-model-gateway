@@ -188,8 +188,9 @@ Built as the final project for CSCI E-90, *Cloud Services, Infrastructure,
 and Computing* (Harvard Extension School, Fall 2026). It is original work
 done for that course, and it is intended to outlive it.
 
-The repository is private until the course is graded, then public (see
-[ADR-0001](docs/adr/0001-keep-the-gateway-in-its-own-repository.md)).
+The repository is public, as the course requires
+([ADR-0006](docs/adr/0006-make-the-repository-public-for-submission.md)),
+under the [MIT license](LICENSE).
 
 ## AI assistance
 
